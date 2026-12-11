@@ -4,7 +4,7 @@ import { BookingStatus, Prisma, type AdminUser } from "@prisma/client";
 import { prisma } from "./prisma";
 import { DriverPortalError, text } from "./driverPortal";
 import { getReservationWindow } from "./reservationWindow";
-export const vanCategories = ["Small Van", "SWB Van", "LWB High Roof Van", "XLWB High Roof Van", "Luton Tail Lift Van"] as const;
+export const vanCategories = ["Small Van", "SWB Van", "LWB High Roof Van", "XLWB High Roof Van", "Luton Tail Lift Van", "7.5T", "Class 2", "Class 1 (C+E)"] as const;
 export const dispatchRoles = ["SUPER_ADMIN", "OFFICE_MANAGER", "DISPATCHER"] as const;
 export type FleetActor = { id?: string; label: string };
 type Tx = Prisma.TransactionClient;
@@ -66,8 +66,10 @@ export async function assertPlan(tx: Tx, input: { bookingId: string; quoteId?: s
     const bookings = await tx.booking.findMany({ where: { id: { not: bookingId }, status: { in: activeBookingStatuses }, OR: scope }, take: 1001 });
     if (bookings.length > 1000) throw new DriverPortalError(409, "Too many open bookings to safely assess conflicts; resolve older bookings first.");
     for (const other of bookings) {
+      if (other.commercialAllocation && other.estimatedEndTime && +other.estimatedEndTime + 3 * 3600000 <= Date.now()) continue;
       const window = await bookingWindow(tx, other);
-      if (other.status === "IN_PROGRESS" && (!other.estimatedEndTime || other.estimatedEndTime <= new Date()) || window.startsAt < endsAt && window.endsAt > startsAt) throw new DriverPortalError(409, `Conflicting work: ${other.reference}.`);
+      if (other.commercialAllocation) window.endsAt = new Date(+window.endsAt + 3 * 3600000);
+      if (!other.commercialAllocation && other.status === "IN_PROGRESS" && (!other.estimatedEndTime || other.estimatedEndTime <= new Date()) || window.startsAt < endsAt && window.endsAt > startsAt) throw new DriverPortalError(409, `Conflicting work: ${other.reference}.`);
     }
   }
   if (vehicleId && await tx.vehicleReservation.findFirst({ where: { vehicleId, status: { in: ["ACTIVE", "CONFIRMED"] }, reservedFrom: { lt: endsAt }, reservedUntil: { gt: startsAt },

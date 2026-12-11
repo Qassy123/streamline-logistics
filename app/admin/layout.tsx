@@ -1,4 +1,5 @@
 "use client";
+import DriverDocumentAlerts from "@/components/admin/DriverDocumentAlerts";
 import NewRecordNotifications from "@/components/admin/NewRecordNotifications";
 import InvoiceReviewNotifications from "@/components/admin/InvoiceReviewNotifications";
 import AskStreamline from "@/components/admin/AskStreamline";
@@ -171,6 +172,7 @@ function AdminLayoutContent({
           </div>
         </nav>
       </header>
+      <DriverDocumentAlerts />
 
       <main className="px-4 py-7 sm:px-6 lg:px-8">
         {children}

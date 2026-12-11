@@ -37,6 +37,9 @@ const VEHICLE_TYPES = [
   "LWB High Roof Van",
   "XLWB High Roof Van",
   "Luton Tail Lift Van",
+  "7.5T",
+  "Class 2",
+  "Class 1 (C+E)",
 ];
 
 const VEHICLE_STATUSES = [

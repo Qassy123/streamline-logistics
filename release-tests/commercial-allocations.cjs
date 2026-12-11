@@ -13,7 +13,7 @@ function load(file, mocks) {
   const source = fs.readFileSync(path.join(backend, "src", file), "utf8");
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } });
   const exports = {};
-  vm.runInNewContext(outputText, { exports, require: id => mocks[id] ?? deps(id), Date, console, Intl });
+  vm.runInNewContext(outputText, { exports, require: id => mocks[id] ?? (id.startsWith('.') ? load(path.relative(path.join(backend, 'src'), path.resolve(backend, 'src', path.dirname(file), id + '.ts')), mocks) : deps(id)), Date, console, Intl });
   return exports;
 }
 

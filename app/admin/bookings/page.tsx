@@ -238,7 +238,8 @@ function vehicleComplianceWarnings(vehicle?: Vehicle | null) {
   return warnings;
 }
 
-function statusClasses(status: string) {
+function statusClasses(status: string, driverAssigned?: boolean) {
+  if (!["COMPLETED", "CANCELLED", "EXPIRED"].includes(status) && driverAssigned !== undefined) return driverAssigned ? "border-orange-600 bg-orange-100 text-orange-950" : "border-red-600 bg-red-100 text-red-950";
   switch (status) {
     case "COMPLETED":
       return "border-emerald-600 bg-emerald-50 text-emerald-950";
@@ -722,7 +723,7 @@ function BookingBlock({
       onClick={onClick}
       title={`${bookingCustomerName(booking)} · ${booking.reference} · ${timingLabel}${assignment==="reserved"?" · Van reserved, awaiting assignment":assignment==="unassigned"?" · Awaiting assignment":""}${needsDeliveryAddress ? " · Delivery address needed" : ""}`}
       className={`absolute z-10 overflow-hidden rounded-xl border-l-4 px-3 py-2 text-left shadow-sm transition hover:z-20 hover:-translate-y-0.5 hover:shadow-md ${statusClasses(
-        booking.status,
+        booking.status, !!booking.driver?.id,
       )}`}
       style={{
         left: left + 3,
@@ -768,10 +769,7 @@ function BookingDetailsModal({
   const contractShift = booking.commercialContractShift;
   const needsDeliveryAddress = Boolean(contractShift && !booking.deliveryAddress.trim());
   const customerId = booking.userId || booking.user?.id;
-  const contractUrl = customerId && contractShift ?
-    `/admin/customers/${encodeURIComponent(customerId)}/contracts?${new URLSearchParams({
-      contract: contractShift.contractId, week: booking.collectionDate.slice(0, 10), shift: contractShift.id,
-    })}` : null;
+
 
   const requiredVehicleType =
     booking.vehicleType || booking.quote?.vehicleSize || booking.vehicle?.vehicleType || "";
@@ -997,7 +995,6 @@ function BookingDetailsModal({
 
             <div>
               <DetailItem label="Delivery Address" value={needsDeliveryAddress ? "Delivery address needed" : booking.deliveryAddress} />
-              {contractUrl && <a className="mt-2 inline-block text-sm font-semibold text-orange-800 underline" href={contractUrl}>Open shift in Commercial Contracts</a>}
             </div>
 
             {booking.returnAddress ? (
@@ -1026,7 +1023,7 @@ function BookingDetailsModal({
           {booking.commercialContractShift && !booking.estimatedStartTime ? (
             <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Set the start time in the customer’s Weekly Rota before assigning this shift.</p>
           ) : needsDeliveryAddress ? (
-            <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Add the delivery address in Commercial Contracts before assigning a driver.</p>
+            <p className="mt-6 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Add the delivery address before assigning a driver.</p>
           ) : !booking.vehicle?.id || !booking.driver?.id ? <div className="mt-6 border-t border-slate-200 pt-6"><h3 className="text-sm font-bold">Dispatch assignment</h3><p className="mt-2 text-sm text-slate-600">Assign the vehicle and driver through Driver Management.</p><a href="/admin/drivers" className="mt-3 inline-flex min-h-12 items-center rounded-xl bg-[#FF6A00] px-5 font-bold text-white">Open Drivers</a></div> : null}
 
           {!["CANCELLED", "COMPLETED", "EXPIRED"].includes(booking.status) ? (

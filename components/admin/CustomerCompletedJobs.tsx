@@ -103,7 +103,7 @@ export default function CustomerCompletedJobs({ customerId, apiBase }: { custome
   return (
     <section className="mt-6 rounded-xl border border-slate-300 bg-white" aria-label="Customer completed jobs">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <div><h2 className="text-lg font-bold text-slate-950">Customer Bookings</h2><p className="mt-1 text-sm text-slate-600">View completed, current and future bookings for this customer.</p></div>
+        <div><h2 className="text-lg font-bold text-slate-950">Customer Bookings</h2><div className="mt-2 flex flex-wrap gap-3 text-sm"><Link className="underline" href={`/admin/drivers/office/business-completed?customerId=${encodeURIComponent(customerId)}`}>Completed business + trade · POD + sheets</Link><Link className="underline" href={`/admin/drivers/office/commercial-completed?customerId=${encodeURIComponent(customerId)}`}>Completed commercial shifts · sheets</Link></div><p className="mt-1 text-sm text-slate-600">View completed, current and future bookings for this customer.</p></div>
         <button type="button" aria-expanded={open} aria-controls={listId} disabled={saving} onClick={() => setOpen(value => !value)} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 disabled:opacity-50">{open ? "Hide jobs" : "View bookings"}</button>
       </div>
       {open && <div id={listId} className="space-y-4 p-5">

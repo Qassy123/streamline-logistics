@@ -464,6 +464,8 @@ model Quote {
 }
 
 model Booking {
+  driverCompletionReportedAt DateTime?
+  officeCompletedAt DateTime?
   commercialAllocation Json?
   commercialContractShift CommercialContractShift?
   priceAdjustment Decimal @default(0)
@@ -578,6 +580,8 @@ model VehicleReservation {
 }
 
 model Driver {
+  officeProfile Json?
+  removedFromListAt DateTime?
   handovers VehicleHandover[]
   evidenceUploads DriverEvidenceUpload[]
   vehicleAllocations DriverVehicleAllocation[]
@@ -627,6 +631,36 @@ model Driver {
   @@index([sessionToken])
   @@index([status])
   @@index([availability])
+}
+
+// December driver-office records are kept separately from existing billing/payroll records.
+model DriverOfficeRecord {
+  id String @id @default(cuid())
+  kind String
+  recordKey String @unique
+  driverId String?
+  bookingId String?
+  payload Json
+  revision Int @default(1)
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([kind, driverId])
+  @@index([bookingId])
+}
+
+model DriverDutyRecord {
+  id String @id @default(cuid())
+  driverId String
+  driverName String
+  vehicleId String?
+  registration String?
+  kind String
+  startsAt DateTime
+  endsAt DateTime?
+  createdBy String
+  @@index([driverId, startsAt])
+  @@index([vehicleId, startsAt])
 }
 
 model DriverLocation {

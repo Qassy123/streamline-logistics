@@ -865,12 +865,6 @@ export default function CustomerAccountPage() {
         </div>
       ) : null}
 
-      {admin.sections.includes("commercial-tariffs") && <div className="mt-4">
-        <Link href={`/admin/customers/${customer.id}/contracts`}
-          className="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-900">
-          Commercial Contracts
-        </Link>
-      </div>}
 
       {customer.commercialTariffAssignment && admin.sections.includes("commercial-tariffs") && (
         <div className="mt-5"><CommercialShiftAllocation key={customer.id} customerId={customer.id} mode="invoices" canWrite={admin.role !== "READ_ONLY"} /></div>

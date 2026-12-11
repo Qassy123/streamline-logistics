@@ -11,6 +11,7 @@ import {
   authenticateDriver, capturedDate, DriverAction, DriverPortalError, driverJobInclude,
   performDriverAction, readDriverJob, reconcileDriverActivity, reportDriverIncident,
   requestId, safeDriver, safeDriverJob, text, ukDateKey,
+  withBookingLock,
 } from "../lib/driverPortal";
 
 const router = express.Router();
@@ -74,6 +75,26 @@ async function hydrateJobs(rows: Prisma.BookingGetPayload<{ include: typeof driv
   }
   return jobs;
 }
+
+router.get("/office-timesheets", driverRoute(async (_req, res, driver) => {
+  const records = await prisma.driverOfficeRecord.findMany({ where: { kind: "TIMESHEET", driverId: driver.id }, orderBy: { recordKey: "desc" }, take: 104 });
+  res.json({ records, payrollReady: false });
+}));
+
+router.post("/:bookingId/report-complete", driverRoute(async (req, res, driver) => {
+  const bookingId = text(req.params.bookingId, 100);
+  await withBookingLock(bookingId, async tx => {
+    const b = await tx.booking.findFirst({ where: { id: bookingId, driverId: driver.id }, include: { driverStops: { include: { evidence: true } } } });
+    if (!b) throw new DriverPortalError(404, "Job not found.");
+    if (b.driverCompletionReportedAt || b.status === "COMPLETED") return;
+    if (b.status !== "IN_PROGRESS" || !b.driverJourneyStartedAt) throw new DriverPortalError(409, "Start this job before reporting completion.");
+    if ((!b.commercialAllocation && !b.driverStops.length) || b.driverStops.some(s => s.status !== "COMPLETED" || s.evidence?.reviewStatus === "PENDING" || s.evidence?.reviewStatus === "REJECTED")) throw new DriverPortalError(409, "Complete every stop and resolve delivery exceptions first.");
+    const now = new Date();
+    await tx.booking.update({ where: { id: b.id }, data: { driverCompletionReportedAt: now, trackingEndedAt: now } });
+    await tx.bookingTrackingEvent.create({ data: { bookingId, status: b.status, title: "Driver reported job completed", description: "Awaiting office completion review.", userVisible: true } });
+  });
+  res.json({ job: await readDriverJob(bookingId, driver.id), message: "Job completed has been sent to the office for review." });
+}));
 
 router.get("/dashboard", driverRoute(async (_req, res, driver) => {
   const today = ukDateKey();

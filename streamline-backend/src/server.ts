@@ -1,3 +1,6 @@
+import adminDriverOfficeRoutes from "./routes/adminDriverOffice";
+import { processOfficeCompletions } from "./lib/driverOffice";
+import { processDriverAssignmentSms } from "./lib/driverAssignmentSms";
 import {attachCentralAdmin} from "./lib/centralAdmin";
 import adminAssistantRoutes from "./routes/adminAssistant";
 import {runInvoiceReminders} from "./routes/invoices";
@@ -104,6 +107,7 @@ app.use("/api/driver/pod", driverPodRoutes);
    Admin Routes
 ---------------------------------- */
 
+app.use("/api/admin/drivers/office", adminDriverOfficeRoutes);
 app.use("/api/admin/drivers", adminDriverRoutes);
 app.use("/api/admin/assistant", adminAssistantRoutes);
 app.use("/api/admin/customers", adminCustomerRoutes);
@@ -145,6 +149,8 @@ async function processAutomaticBillingCycles(){try{const result=await processMon
 
 app.listen(PORT, () => {
   console.log(`Streamline Backend running on port ${PORT}`);
+  const runOffice = () => { void processOfficeCompletions().catch(e => console.error("Office completion scheduler failed", e)); void processDriverAssignmentSms().catch(e => console.error("Driver assignment SMS failed", e)); };
+  setTimeout(runOffice, 20000); setInterval(runOffice, 60000);
   const sms=smsConfiguration();if(sms.enabled&&!sms.ready)console.warn("Admin SMS is enabled but provider settings are incomplete.");
   const runSms=()=>void processAdminSms().catch(()=>console.error("Admin SMS processing failed. Check provider settings and outbox records."));
   setTimeout(runSms,15000);setInterval(runSms,30000);

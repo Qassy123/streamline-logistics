@@ -9,6 +9,7 @@ import { assertPlan, fleetMutation } from "../lib/fleetOperations";
 import { reserveInvoiceNumber } from "../lib/invoiceNumber";
 import { renderCommercialAllocationInvoicePdf } from "../lib/invoicePdf";
 import { prisma } from "../lib/prisma";
+import { jsonValue, licensedFor, profileGroups } from "../lib/driverOfficeRules";
 import { generateBookingReference } from "./bookings";
 import { invoiceInclude, sendInvoiceEmail } from "./invoices";
 
@@ -103,6 +104,9 @@ router.post("/:customerId/shifts", async (req, res) => {
     const vehicle = shift.vehicleId ? await tx.vehicle.findUniqueOrThrow({ where: { id: shift.vehicleId } })
       : registration ? await tx.vehicle.findFirst({ where: { registration: { equals: registration, mode: "insensitive" } } }) : null;
     const driver = shift.driverId ? await tx.driver.findUniqueOrThrow({ where: { id: shift.driverId } }) : null;
+    if (driver?.officeProfile && (!driver.active || !driver.portalOnDuty || !vehicle || driver.vehicleId !== vehicle.id || !licensedFor(profileGroups(driver.officeProfile, driver.licenceType || ""), vehicle.vehicleType))) {
+      throw new Error("Choose an on-shift driver with an eligible assigned vehicle, or leave the driver blank and allocate through Shifts to allocate commercial.");
+    }
     shift.vehicleType = vehicle?.vehicleType || shift.vehicleType;
     shift.registration = vehicle?.registration || registration;
     shift.driverName = driver?.name || shift.driverName;
@@ -115,19 +119,24 @@ router.post("/:customerId/shifts", async (req, res) => {
     if (driver || vehicle) {
       await fleetMutation(tx, access.admin ? { id: access.admin.id, label: access.admin.name } : undefined, "Commercial shift allocation");
       await assertPlan(tx, { bookingId: requestId.data, driverId: driver?.id, vehicleId: vehicle?.id,
-        startsAt: timing.estimatedStartTime!, endsAt: timing.estimatedEndTime! });
+        startsAt: timing.estimatedStartTime!, endsAt: new Date(+timing.estimatedEndTime! + 3 * 3600000) });
     }
-    return tx.booking.create({ data: {
+    const booking = await tx.booking.create({ data: {
       id: requestId.data, reference: await generateBookingReference(tx), userId: customerId,
       status: driver ? "ASSIGNED" : "CONFIRMED", driverId: driver?.id, vehicleId: vehicle?.id,
       driverAssignedAt: driver ? new Date() : null, vehicleAssignedAt: vehicle ? new Date() : null,
       createdByAdminId: access.admin?.id, assignedByAdminId: access.admin?.id,
-      collectionDate: day, ...timing, collectionAddress: "", deliveryAddress: "", vehicleType: shift.vehicleType,
+      collectionDate: day, ...timing, vehicleAvailableAt: new Date(+timing.estimatedEndTime! + 3 * 3600000), collectionAddress: "", deliveryAddress: "", vehicleType: shift.vehicleType,
       customerReference: shift.routeReference || null, totalPrice: netFare.add(round(netFare.mul(company.vatRate).div(100))),
       commercialAllocation: { ...shift, driverId: driver?.id ?? null, vehicleId: vehicle?.id ?? null },
       ...(vehicle ? { reservation: { create: { vehicleId: vehicle.id, status: "CONFIRMED",
-        reservedFrom: timing.estimatedStartTime!, reservedUntil: timing.estimatedEndTime! } } } : {}),
+        reservedFrom: timing.estimatedStartTime!, reservedUntil: new Date(+timing.estimatedEndTime! + 3 * 3600000) } } } : {}),
     } });
+    if (driver) {
+      await tx.driverPortalNotification.create({ data: { driverId: driver.id, bookingId: booking.id, dedupeKey: `commercial-${requestId.data}`, title: "Commercial shift assigned", body: `${booking.reference}: log in to review and accept your shift.` } });
+      await tx.driverOfficeRecord.create({ data: { kind: "ASSIGNMENT_SMS", recordKey: `commercial-sms-${requestId.data}`, driverId: driver.id, bookingId: booking.id, createdBy: access.admin?.id || "ADMIN", payload: jsonValue({ phone: driver.phone || "", status: "QUEUED", message: `Streamline: ${booking.reference} has been assigned to you. Log in to your driver portal to review and accept your shift.` }) } });
+    }
+    return booking;
   });
   return res.status(201).json({ id: result.id, reference: result.reference });
 });
@@ -248,7 +257,7 @@ router.post("/:customerId/shifts/:id/invoice", async (req, res) => {
     } });
     await fleetMutation(tx, undefined, "Commercial shift completed");
     await tx.booking.update({ where: { id }, data: { status: "COMPLETED", totalPrice: total,
-      trackingEndedAt: calculated.end, commercialAllocation: { ...shift, ...finish.data } } });
+      officeCompletedAt: new Date(), vehicleAvailableAt: new Date(), trackingEndedAt: calculated.end, commercialAllocation: { ...shift, ...finish.data } } });
     await tx.vehicleReservation.updateMany({ where: { bookingId: id }, data: { status: "CANCELLED", expiresAt: null } });
     if (current.driverId) await reconcileDriverActivity(tx, current.driverId);
     return invoice;

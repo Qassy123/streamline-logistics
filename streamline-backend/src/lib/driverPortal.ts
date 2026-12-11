@@ -21,6 +21,7 @@ export class DriverPortalError extends Error {
 
 export const driverJobInclude = {
   quote: true,
+  commercialContractShift: { select: { id: true } },
   vehicle: true,
   pod: true,
   driverStops: { orderBy: { sequence: "asc" as const }, include: { evidence: true } },
@@ -150,12 +151,13 @@ export function safeDriverJob(booking: PortalBooking) {
   }));
   return {
     id: booking.id, reference: booking.reference, status: booking.status,
-    ...(booking.commercialAllocation ? { commercialShift: true } : {}),
+    ...((booking.commercialAllocation || booking.commercialContractShift) ? { commercialShift: true } : {}),
     collectionDate: booking.collectionDate, collectionWindow: booking.collectionWindow,
     estimatedStartTime: booking.estimatedStartTime, estimatedEndTime: booking.estimatedEndTime,
     collectionAddress: booking.collectionAddress, deliveryAddress: booking.deliveryAddress,
     acknowledgedAt: booking.driverAcknowledgedAt, journeyStartedAt: booking.driverJourneyStartedAt,
     assignedAt: booking.driverAssignedAt, updatedAt: booking.updatedAt,
+    completionReportedAt: booking.driverCompletionReportedAt,
     customerReference: booking.customerReference, purchaseOrderNumber: booking.purchaseOrderNumber,
     dispatchNotes: booking.dispatchNotes,
     customer: { name: quote?.customerName || "", company: quote?.companyName || quote?.legalEntity || "", phone: quote?.customerPhone || "" },
@@ -277,6 +279,11 @@ async function finishIfReady(tx: Tx, bookingId: string, driverId: string) {
       signatureUrl: finalEvidence.signatureUrl, photoUrl: finalEvidence.photoUrls[0] || null,
       notes: "Stop-level delivery evidence is available in the driver portal.", deliveredAt: completedAt };
     await tx.pOD.upsert({ where: { bookingId }, create: { bookingId, ...data }, update: data });
+  }
+  const account = booking.userId ? await tx.user.findUnique({ where: { id: booking.userId }, select: { accountType: true } }) : null;
+  if (booking.commercialAllocation || booking.commercialContractShift || ["BUSINESS", "TRADE"].includes(booking.billingAccountType || account?.accountType || "")) {
+    // The new portal reports completion explicitly; only office review/invoicing closes these jobs.
+    return;
   }
   await tx.booking.update({ where: { id: bookingId }, data: { status: BookingStatus.COMPLETED, trackingEndedAt: completedAt } });
   await appendEvent(tx, booking, "Delivered", "All required stops have been completed.", BookingStatus.COMPLETED);

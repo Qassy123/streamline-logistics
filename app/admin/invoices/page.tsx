@@ -1713,10 +1713,7 @@ function AdminInvoicesContent() {
                   {selectedInvoice.status === "DRAFT" && (
                     <p className="text-sm font-semibold text-amber-900">Review any cancelled or unused contract shifts and confirm or waive their charges before finalising.</p>
                   )}
-                  <a className="inline-flex text-sm font-bold text-orange-800 underline"
-                    href={`/admin/customers/${selectedInvoice.userId}/contracts?month=${encodeURIComponent(selectedInvoice.commercialContractInvoice.month)}`}>
-                    View contract shifts and billing review
-                  </a>
+
                 </div>
               )}
 

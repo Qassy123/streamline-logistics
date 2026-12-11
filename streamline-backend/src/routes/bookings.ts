@@ -5,6 +5,7 @@ import { bookingSectionWhere } from "../lib/bookingSections";
 import {approveBookingRefund,completeManualBookingRefund} from "../lib/bookingRefunds";
 import {editBooking,bookingEditInclude} from "../lib/bookingChanges";
 import { reviewJob } from "../lib/completedJobs";
+import { officeTracking, OfficeTrackingError } from "../lib/driverOfficeTracking";
 import { calendarBookingRange } from "../lib/calendarBookingRange";
 import { ukMidnight } from "../lib/driverPayroll";
 import { readFleetAvailability, findFleetVehicle } from "../lib/fleetAvailability";
@@ -1206,6 +1207,26 @@ router.get("/", async (req, res) => {
       error: "Failed to fetch bookings",
     });
   }
+});
+
+router.get("/me/:bookingId/progress", async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: "Not authenticated." });
+    return res.json(await officeTracking(String(req.params.bookingId), user.id));
+  } catch (error) { return res.status(error instanceof OfficeTrackingError ? error.status : 500).json({ error: error instanceof OfficeTrackingError ? error.message : "Unable to load delivery progress." }); }
+});
+router.get("/me/:bookingId/delivery-proof", async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ error: "Not authenticated." });
+    const booking = await prisma.booking.findFirst({ where: { id: String(req.params.bookingId), userId: user.id, status: "COMPLETED" }, select: {
+      reference: true, pod: { select: { recipientName: true, signatureUrl: true, photoUrl: true, deliveredAt: true } },
+      driverStops: { orderBy: { sequence: "asc" }, select: { id: true, label: true, address: true, completedAt: true, evidence: { select: { recipientName: true, signatureUrl: true, photoUrls: true } } } },
+    } });
+    if (!booking) return res.status(404).json({ error: "Completed booking not found." });
+    res.setHeader("Cache-Control", "no-store"); return res.json({ booking });
+  } catch { return res.status(500).json({ error: "Unable to load delivery proof." }); }
 });
 
 router.get("/me", async (req, res) => {

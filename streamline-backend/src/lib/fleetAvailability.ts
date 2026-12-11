@@ -13,7 +13,7 @@ export const SIX_HOURS = 6 * 60 * 60 * 1000;
 export const capacityEnd = (start: Date, end: Date) => new Date(Math.max(+end, +start + SIX_HOURS));
 type Hold = { reason: string; until: Date | null; state: string };
 const activeStatuses = ["PENDING_PAYMENT", "CONFIRMED", "ASSIGNED", "IN_PROGRESS"] as const;
-const categories = ["Small Van", "SWB Van", "LWB High Roof Van", "XLWB High Roof Van", "Luton Tail Lift Van"];
+const categories = ["Small Van", "SWB Van", "LWB High Roof Van", "XLWB High Roof Van", "Luton Tail Lift Van", "7.5T", "Class 2", "Class 1 (C+E)"];
 
 // Shared by the quote badges, booking/payment capacity checks, Fleet and dispatch.
 // The same half-open interval is checked; cancellation removes only its own hold.
@@ -65,6 +65,9 @@ export async function readFleetAvailability(db: Reader, options: AvailabilityOpt
   }
   for (const booking of bookings) {
     if (options.quoteId && booking.quoteId === options.quoteId) continue;
+    // Office-reviewed work releases its own hold immediately; private/legacy capacity rules stay unchanged.
+    if (booking.status === "COMPLETED" && booking.officeCompletedAt) continue;
+    if (booking.commercialAllocation && booking.estimatedEndTime && +booking.estimatedEndTime + 3 * 3600000 <= +now) continue;
     
     let start = booking.estimatedStartTime, end = booking.estimatedEndTime;
     if (!start || !end || end <= start) {
@@ -72,8 +75,8 @@ export async function readFleetAvailability(db: Reader, options: AvailabilityOpt
       try { const w = getReservationWindow(booking.collectionDate, booking.collectionWindow, 6); start = w.reservedFrom; end = w.reservedUntil; }
       catch { add(booking.vehicleId, "Booking times need review", null, "RESERVED"); continue; }
     }
-    end = capacityEnd(start, end);
-    const overdue = booking.status === "IN_PROGRESS" && (!booking.estimatedEndTime || booking.estimatedEndTime <= now);
+    end = booking.commercialAllocation ? new Date(+end + 3 * 3600000) : capacityEnd(start, end);
+    const overdue = !booking.commercialAllocation && booking.status === "IN_PROGRESS" && (!booking.estimatedEndTime || booking.estimatedEndTime <= now);
     if (overdue || start < endsAt && end > startsAt) {
       add(booking.vehicleId, booking.status === "IN_PROGRESS" ? "On delivery" : "Booked", overdue ? null : end, booking.status === "IN_PROGRESS" ? "OUT_ON_JOB" : "RESERVED");
       if (booking.driverId === options.driverId) for (const van of vehicles) add(van.id, "Driver has booked work", overdue ? null : end, "RESERVED");

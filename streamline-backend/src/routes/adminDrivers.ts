@@ -1,3 +1,4 @@
+import { jsonValue, licensedFor, profileGroups } from "../lib/driverOfficeRules";
 import { routeSheet } from "../lib/operationalSheets";
 import { dispatchCategoryFilter } from "../lib/dispatchCategoryFilter";
 import express from "express";
@@ -127,7 +128,7 @@ async function reconcileVan(tx: Tx, vehicleId: string | null) {
 }
 
 router.get("/", route(async (_req, res) => {
-  const drivers = await prisma.driver.findMany({ orderBy: { createdAt: "desc" }, include: {
+  const drivers = await prisma.driver.findMany({ where: { removedFromListAt: null }, orderBy: { createdAt: "desc" }, include: {
     vehicle: true, bookings: { where: { status: { in: activeStatuses } }, orderBy: [{ collectionDate: "asc" }, { estimatedStartTime: "asc" }],
       take: 25, select: { id: true, reference: true, status: true, collectionDate: true, collectionWindow: true,
         collectionAddress: true, deliveryAddress: true, driverAcknowledgedAt: true, vehicleId: true,
@@ -248,6 +249,7 @@ export const assignDriverJob = route(async (req, res) => {
     if (expected && new Date(expected).getTime() !== booking.updatedAt.getTime()) throw new DriverPortalError(409, "This booking changed. Refresh before assigning it.");
     await tx.$queryRaw`SELECT "id" FROM "Driver" WHERE "id" = ${driverId} FOR UPDATE`;
     const driver = await tx.driver.findUnique({ where: { id: driverId }, include: { vehicle: true } });
+    if (driver?.officeProfile && !driver.portalOnDuty) throw new DriverPortalError(409, "Mark this driver on shift before assigning work.");
     if (!driver?.active || driver.status !== DriverStatus.ACTIVE) throw new DriverPortalError(409, "Select an active driver.");
 
     await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`;
@@ -256,8 +258,9 @@ export const assignDriverJob = route(async (req, res) => {
     const scheduled = plannedStart && plannedEnd && await tx.driverVehicleAllocation.findFirst({ where: { driverId, vehicleId, cancelledAt: null, startsAt: { lte: plannedStart }, endsAt: { gte: plannedEnd } } });
     if (driver.vehicleId !== vehicleId && !scheduled) throw new DriverPortalError(409, "Assign the current van or create a covering future allocation before assigning this job.");
     const vehicle = scheduled ? await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId } }) : await availableVan(tx, vehicleId, driverId);
+    if (driver.officeProfile && !licensedFor(profileGroups(driver.officeProfile, driver.licenceType || ""), vehicle.vehicleType)) throw new DriverPortalError(409, "The driver is not licensed for this vehicle category.");
     const requiredType = booking.vehicleType || booking.quote?.vehicleSize || booking.vehicle?.vehicleType;
-    if (requiredType && vehicle.vehicleType !== requiredType) throw new DriverPortalError(409, `This booking requires ${requiredType}. Select a matching van.`);
+    if (!booking.commercialAllocation && requiredType && vehicle.vehicleType !== requiredType) throw new DriverPortalError(409, `This booking requires ${requiredType}. Select a matching van.`);
     const start = req.body?.estimatedStartTime == null ? booking.estimatedStartTime : date(req.body.estimatedStartTime, "start time");
     const end = req.body?.estimatedEndTime == null ? booking.estimatedEndTime : date(req.body.estimatedEndTime, "end time");
     if (!start || !end || end <= start) throw new DriverPortalError(400, "Set a valid planned start and end time before assigning the job.");
@@ -272,7 +275,7 @@ export const assignDriverJob = route(async (req, res) => {
     if (warnings.length && (req.body?.complianceOverride !== true || !text(req.body?.complianceOverrideReason))) {
       throw new DriverPortalError(409, `${warnings.join(", ")} compliance warning. Check the fleet records and record an explicit override reason if authorised.`);
     }
-    await assertPlan(tx, { bookingId: booking.id, quoteId: booking.quoteId, driverId, vehicleId, startsAt: start, endsAt: end });
+    await assertPlan(tx, { bookingId: booking.id, quoteId: booking.quoteId, driverId, vehicleId, startsAt: start, endsAt: booking.commercialAllocation ? new Date(+end + 3 * 3600000) : end });
     const overlaps = conflicts(start, end);
     const [driverConflict, vehicleConflict, reservationConflict] = await Promise.all([
       tx.booking.findFirst({ where: { id: { not: booking.id }, driverId, status: { in: activeStatuses }, OR: overlaps } }),
@@ -288,8 +291,9 @@ export const assignDriverJob = route(async (req, res) => {
       throw new DriverPortalError(409, "This stop plan already has progress or evidence. Resolve it before changing the assignment.");
     }
     const assigned = await tx.booking.update({ where: { id: booking.id }, data: { driverId, vehicleId,
+      ...(booking.commercialAllocation ? { commercialAllocation: jsonValue({ ...(booking.commercialAllocation as object), driverId, driverName: driver.name, vehicleId, registration: vehicle.registration || "", vehicleType: vehicle.vehicleType }) } : {}),
       vehicleType: vehicle.vehicleType, status: BookingStatus.ASSIGNED, estimatedStartTime: start, estimatedEndTime: end,
-      vehicleAvailableAt: end, driverAssignedAt: new Date(), vehicleAssignedAt: new Date(),
+      vehicleAvailableAt: booking.commercialAllocation ? new Date(+end + 3 * 3600000) : end, driverAssignedAt: new Date(), vehicleAssignedAt: new Date(),
       driverAcknowledgedAt: null,
       driverJourneyStartedAt: null }, include: driverJobInclude });
     await tx.vehicleReservation.upsert({ where: { bookingId: booking.id },
@@ -306,6 +310,7 @@ export const assignDriverJob = route(async (req, res) => {
       title: "Driver assigned", description: "Dispatch manually assigned a driver and van.", userVisible: true } });
     await tx.driverPortalNotification.create({ data: { driverId, bookingId: booking.id, dedupeKey: `assignment-${retryId}`,
       title: "Job assigned", body: `${booking.reference}: ${booking.collectionAddress} → ${booking.deliveryAddress}` } });
+    await tx.driverOfficeRecord.create({ data: { kind: "ASSIGNMENT_SMS", recordKey: `assignment-sms-${retryId}`, driverId, bookingId: booking.id, createdBy: res.locals.fleetActor?.id || "ADMIN", payload: jsonValue({ phone: driver.phone || "", status: "QUEUED", message: `Streamline: ${booking.reference} has been assigned to you. Log in to your driver portal to review and accept your ${booking.commercialAllocation ? "shift" : "route"}.` }) } });
     if (booking.driverId && booking.driverId !== driverId) {
       await tx.driverPortalNotification.create({ data: { driverId: booking.driverId, bookingId: booking.id,
         dedupeKey: `reassigned-${retryId}`, title: "Job reassigned", body: `${booking.reference} is no longer assigned to you.` } });

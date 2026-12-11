@@ -1,4 +1,6 @@
 "use client";
+import DeliveryProgress from "@/components/DeliveryProgress";
+import CustomerDeliveryProof from "@/components/CustomerDeliveryProof";
 import {bookingSection} from "@/lib/bookingSections";
 
 import Link from "next/link";
@@ -126,6 +128,8 @@ export default function DashboardBookingsPage() {
               <Info label="Start time" value={shift.collectionWindow.split("-")[0] || "To be confirmed"} />
               <Info label="Vehicle" value={shift.vehicleType || shift.quote?.vehicleSize || "Not provided"} />
             </div>
+            {shift.status === "COMPLETED" && <CustomerDeliveryProof bookingId={shift.id} />}
+            {section === "CURRENT" && <details className="mt-3"><summary className="min-h-11 cursor-pointer font-bold">Live tracking + delivery progress</summary><DeliveryProgress bookingId={shift.id} /></details>}
             {section === "CURRENT" && <Link href={`/dashboard/tracking?shift=${encodeURIComponent(shift.id)}`}
               className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#006CFF] px-5 text-sm font-bold text-white">
               Track Shift / Driver <ArrowRight size={16} />
@@ -264,6 +268,8 @@ export default function DashboardBookingsPage() {
                         {formatMoney(booking.totalPrice)}
                       </p>
 
+                      {booking.status === "COMPLETED" && <CustomerDeliveryProof bookingId={booking.id} />}
+                      {booking.status === "IN_PROGRESS" && <details className="mt-3"><summary className="min-h-11 cursor-pointer font-bold">Live tracking + delivery progress</summary><DeliveryProgress bookingId={booking.id} /></details>}
                       <div className="mt-5 grid gap-3">
                         <Link
                           href={`/dashboard/tracking`}

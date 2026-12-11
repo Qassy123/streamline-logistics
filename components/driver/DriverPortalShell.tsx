@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { CalendarDays, ClipboardList, Loader2, MoreHorizontal, Phone, Truck, Menu, ChevronDown } from "lucide-react";
 
 import { pausePhoneTracking } from "@/lib/driverPhoneTracking";
+import workspaceStyles from "./DriverWorkspace.module.css";
 
 export const DRIVER_API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || "https://streamline-logistics-production.up.railway.app";
 export type PortalVehicle = { id: string; name: string; registration: string | null; vehicleType: string };
@@ -38,12 +39,10 @@ export function driverStatusLabel(value: string) {
 }
 
 const portalLinks = [
-  { href: "/driver/dashboard", label: "Today" },
-  { href: "/driver/jobs", label: "Jobs" },
+  { href: "/driver/dashboard", label: "Your work" },
+  { href: "/driver/jobs", label: "Jobs + shifts" },
   { href: "/driver/vehicle", label: "Your vehicle" },
-  { href: "/driver/handovers", label: "Handovers & returns" },
-  { href: "/driver/timesheets", label: "Timesheets" },
-  { href: "/driver/profile", label: "Profile & notifications" },
+  { href: "/driver/profile", label: "Your account" },
 ];
 
 function PortalNavigation({ pathname, unread }: { pathname: string; unread: number }) {
@@ -93,12 +92,12 @@ function PortalNavigation({ pathname, unread }: { pathname: string; unread: numb
 
 function Navigation({ pathname, unread }: { pathname: string; unread: number }) {
   const items = [
-    { href: "/driver/dashboard", label: "Today", icon: CalendarDays, active: pathname === "/driver/dashboard" || pathname === "/driver" },
+    { href: "/driver/dashboard", label: "Your work", icon: CalendarDays, active: pathname === "/driver/dashboard" || pathname === "/driver" },
     { href: "/driver/jobs", label: "Jobs", icon: ClipboardList, active: pathname === "/driver/jobs" || pathname.startsWith("/driver/jobs/") },
     { href: "/driver/vehicle", label: "Vehicle", icon: Truck, active: pathname === "/driver/vehicle" || pathname === "/driver/handovers" },
-    { href: "/driver/profile", label: "More", icon: MoreHorizontal, active: pathname === "/driver/profile" || pathname === "/driver/timesheets" },
+    { href: "/driver/profile", label: "Account", icon: MoreHorizontal, active: pathname === "/driver/profile" || pathname === "/driver/timesheets" },
   ];
-  return <nav aria-label="Driver portal" className="fixed inset-x-0 bottom-0 z-40 md:hidden border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_12px_rgba(0,0,0,0.04)]"><div className="mx-auto grid max-w-3xl grid-cols-4">{items.map(item => <Link key={item.href} href={item.href} prefetch={false} aria-current={item.active ? "page" : undefined} className={`relative flex min-h-[68px] flex-col items-center justify-center gap-1 px-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${item.active ? "bg-blue-50 text-[#006CFF]" : "text-slate-500 hover:bg-slate-50"}`}><item.icon size={23} aria-hidden="true" /><span>{item.label}</span>{item.label === "More" && unread > 0 ? <span className="absolute right-[calc(50%-26px)] top-2 rounded-full bg-red-600 px-1.5 text-[10px] leading-4 text-white" aria-label={`${unread} unread notifications`}>{unread > 99 ? "99+" : unread}</span> : null}</Link>)}</div></nav>;
+  return <nav aria-label="Driver portal" className="fixed inset-x-0 bottom-0 z-40 md:hidden border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_12px_rgba(0,0,0,0.04)]"><div className="mx-auto grid max-w-3xl grid-cols-4">{items.map(item => <Link key={item.href} href={item.href} prefetch={false} aria-current={item.active ? "page" : undefined} className={`relative flex min-h-[68px] flex-col items-center justify-center gap-1 px-2 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${item.active ? "bg-blue-50 text-[#006CFF]" : "text-slate-500 hover:bg-slate-50"}`}><item.icon size={23} aria-hidden="true" /><span>{item.label}</span>{item.label === "Account" && unread > 0 ? <span className="absolute right-[calc(50%-26px)] top-2 rounded-full bg-red-600 px-1.5 text-[10px] leading-4 text-white" aria-label={`${unread} unread notifications`}>{unread > 99 ? "99+" : unread}</span> : null}</Link>)}</div></nav>;
 }
 
 function SignedInPortal({ children, pathname }: { children: ReactNode; pathname: string }) {
@@ -240,9 +239,9 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
 
   return <DriverContext.Provider value={{ driver, online, sessionStale, unreadNotifications, request, refreshSession, refreshNotifications, signOut }}>
     <div className="min-h-[100dvh] bg-slate-50 text-slate-950">
-      <header className="sticky top-0 z-40 bg-[#071D49] text-white shadow-sm"><div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4"><div className="flex min-w-0 items-center gap-3"><Truck size={26} className="shrink-0 text-blue-300" /><div className="min-w-0"><p className="truncate font-bold">{driver.name}</p><p className="text-xs text-blue-100">{driver.onDuty ? "On duty" : "Off duty"}{driver.vehicle ? ` · ${driver.vehicle.registration || driver.vehicle.name}` : " · No van assigned"}</p></div></div><a href="tel:07301827224" aria-label="Call dispatch on 07301827224" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 px-3 hover:bg-white/10"><Phone size={19} /></a></div><PortalNavigation pathname={pathname} unread={unreadNotifications} /></header>
-      {!online || sessionStale ? <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">{!online ? "Offline. Saved drafts remain pending until the server confirms them." : "Connection needs checking. Refresh before retrying an update."}{online ? <button className="ml-2 font-bold underline" onClick={() => void refreshSession()}>Retry</button> : null}</div> : null}
-      <main id="driver-content" className="mx-auto max-w-3xl px-4 py-5 pb-[calc(100px+env(safe-area-inset-bottom))] sm:px-6 md:pb-8">{children}</main>
+      <header className="sticky top-0 z-40 bg-[#071D49] text-white shadow-sm"><div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4"><div className="flex min-w-0 items-center gap-3"><img src="/images/logos/header-logo.png" alt="Streamline Logistics" className="h-10 w-28 shrink-0 object-cover" /><div className="min-w-0"><p className="truncate font-bold">{driver.name}</p><p className="text-xs text-blue-100">{driver.onDuty ? "On duty" : "Off duty"}{driver.vehicle ? ` · ${driver.vehicle.registration || driver.vehicle.name}` : " · No van assigned"}</p></div></div><a href="tel:07301827224" aria-label="Call dispatch on 07301827224" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 px-3 hover:bg-white/10"><Phone size={19} /></a></div><div className="hidden md:block"><PortalNavigation pathname={pathname} unread={unreadNotifications} /></div></header>
+      {!online || sessionStale ? <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">{!online ? "Offline. Reconnect before saving progress; keep any unsubmitted form open." : "Connection needs checking. Refresh before retrying an update."}{online ? <button className="ml-2 font-bold underline" onClick={() => void refreshSession()}>Retry</button> : null}</div> : null}
+      <main id="driver-content" className={`${workspaceStyles.content} mx-auto max-w-3xl px-4 py-5 pb-[calc(100px+env(safe-area-inset-bottom))] sm:px-6 md:pb-8`}>{children}</main>
       <Navigation pathname={pathname} unread={unreadNotifications} />
     </div>
   </DriverContext.Provider>;

@@ -1,0 +1,6 @@
+.content h1 { font-size: 1.5rem; line-height: 1.25; }
+.content h2 { font-size: 1.125rem; line-height: 1.4; }
+.content p { font-size: .875rem; line-height: 1.6; }
+@media print {
+  .content { max-width: none; padding: 0; }
+}
