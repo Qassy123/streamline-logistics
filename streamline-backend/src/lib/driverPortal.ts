@@ -1,3 +1,5 @@
+import { deliveryProofGroups, deliveryProofMissing } from "./deliveryProof";
+export { deliveryProofGroups, deliveryProofMissing } from "./deliveryProof";
 import { requireUploaded } from "./operationalEvidence";
 import crypto from "crypto";
 import {
@@ -166,6 +168,7 @@ export function safeDriverJob(booking: PortalBooking) {
       instructions: quote?.specialInstructions || "", handoverNotes: quote?.handoverNotes || "" },
     vehicle: booking.vehicle ? { id: booking.vehicle.id, name: booking.vehicle.name,
       vehicleType: booking.vehicle.vehicleType, registration: booking.vehicle.registration } : null,
+    proofGroups: deliveryProofGroups(stops), missingProof: deliveryProofMissing(stops),
     stops, nextStop: stops.find(stop => stop.status !== DriverStopStatus.COMPLETED) || null,
     stopSummary: { totalStops: stops.length, completedStops: stops.filter(stop => stop.status === DriverStopStatus.COMPLETED).length,
       extraDrops: stops.filter(stop => stop.type === DriverStopType.DROP).length,
@@ -262,16 +265,8 @@ async function finishIfReady(tx: Tx, bookingId: string, driverId: string) {
   const booking = await assignedJob(tx, bookingId, driverId);
   if (!booking.driverStops.length || booking.driverStops.some(stop => stop.status !== DriverStopStatus.COMPLETED)) return;
   if (booking.driverStops.some(stop => stop.evidence?.reviewStatus === DriverReviewStatus.PENDING || stop.evidence?.reviewStatus === DriverReviewStatus.REJECTED)) return;
-  for (const stop of booking.driverStops.filter(stop => stop.type !== DriverStopType.COLLECTION)) {
-    const evidence = stop.evidence;
-    if (!evidence || !evidence.photoUrls.length) throw new DriverPortalError(409, "Delivery evidence is missing for a completed stop.");
-    if (evidence.outcome === DriverDeliveryOutcome.DELIVERED && (!evidence.recipientName || !evidence.signatureUrl)) {
-      throw new DriverPortalError(409, "Recipient and signature are missing for a completed stop.");
-    }
-    if (evidence.outcome !== DriverDeliveryOutcome.DELIVERED && evidence.reviewStatus !== DriverReviewStatus.APPROVED) {
-      throw new DriverPortalError(409, "Dispatch must approve the delivery exception before completion.");
-    }
-  }
+  const missing = deliveryProofMissing(booking.driverStops);
+  if (missing.length) throw new DriverPortalError(409, missing.join(" "));
   const finalEvidence = [...booking.driverStops].reverse().find(stop => stop.evidence)?.evidence;
   const completedAt = new Date();
   if (finalEvidence) {
@@ -371,9 +366,8 @@ export async function performDriverAction(input: {
             throw new DriverPortalError(409, "Arrive at collection before confirming the goods are collected.");
           }
           const evidence = input.collectionEvidence;
-          // The old action contract remains valid. New collection evidence is additive,
-          // so already-queued driver actions can still be safely confirmed.
-          if (evidence) {
+          if (!evidence) throw new DriverPortalError(400, "Take a collection arrival photo before confirming collection.");
+          {
             const goodsCondition = text(evidence.goodsCondition, 30), damageNotes = text(evidence.damageNotes, 4000);
             if (!["GOOD", "DAMAGED", "NOT_VERIFIABLE"].includes(goodsCondition) || goodsCondition === "DAMAGED" && !damageNotes) throw new DriverPortalError(400, "Record goods condition and describe any damage.");
             if (!Array.isArray(evidence.photoUrls) || !evidence.photoUrls.length || evidence.photoUrls.length > 8) throw new DriverPortalError(400, "Include between one and eight collection photos.");
@@ -459,6 +453,8 @@ export async function submitStopEvidence(input: {
     if (next.evidence && next.evidence.reviewStatus !== DriverReviewStatus.REJECTED) {
       throw new DriverPortalError(409, "Evidence has already been submitted for this stop.");
     }
+    const collection = deliveryProofGroups(booking.driverStops).find(g => g.delivery.id === next.id)?.collection;
+    if (!collection?.evidence?.photoUrls.some(Boolean)) throw new DriverPortalError(409, "Collection photo is missing. Contact the office before completing this delivery.");
     await requireUploaded(tx, photoUrls, { driverId: input.driverId, bookingId: booking.id, stopId: next.id, purpose: "DELIVERY" }, "photo", true);
     if (signatureUrl) await requireUploaded(tx, [signatureUrl], { driverId: input.driverId, bookingId: booking.id, stopId: next.id, purpose: "DELIVERY" }, "signature", true);
     if (next.evidence) {
@@ -506,6 +502,9 @@ export async function reviewStopEvidence(input: {
     if (current?.evidence?.reviewStatus !== DriverReviewStatus.PENDING) throw new DriverPortalError(409, "This evidence is not awaiting review.");
     if (input.decision === "APPROVE" && ![DriverDeliveryOutcome.REFUSED_SIGNATURE, DriverDeliveryOutcome.AUTHORISED_UNATTENDED].includes(current.evidence.outcome as "REFUSED_SIGNATURE" | "AUTHORISED_UNATTENDED")) {
       throw new DriverPortalError(409, "Failed or partial deliveries need a retry or an admin booking resolution; they cannot be marked delivered.");
+    }
+    if (input.decision === "APPROVE" && (!current.evidence.recipientName?.trim() || !current.evidence.signatureUrl || !current.evidence.photoUrls.length)) {
+      throw new DriverPortalError(409, "Recipient name, signature and delivery photo are required. Request a correction or resolve the booking without marking it delivered.");
     }
     await tx.driverStopEvidence.update({ where: { stopId: input.stopId }, data: {
       reviewStatus: input.decision === "APPROVE" ? DriverReviewStatus.APPROVED : DriverReviewStatus.REJECTED,

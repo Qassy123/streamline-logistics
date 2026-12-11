@@ -27,16 +27,18 @@ const tx={
  driverPortalNotification:{create:async()=>({})},driverVehicleCheck:{findFirst:async()=>state.unsafe?{id:'unsafe-check'}:null},
 };
 const prisma={$transaction:async(work)=>{const snapshot=structuredClone(state);try{return await work(tx);}catch(e){state=snapshot;throw e;}},driverStop:tx.driverStop};
+const proofModule={exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(root+'/streamline-backend/src/lib/deliveryProof.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:proofModule.exports});
 const moduleObj={exports:{}};
 const source=fs.readFileSync(root+'/streamline-backend/src/lib/driverPortal.ts','utf8');
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
-vm.runInNewContext(js,{module:moduleObj,exports:moduleObj.exports,require:p=>p==='./operationalEvidence'?{requireUploaded:async()=>{}}:p==='./prisma'?{prisma}:p==='@prisma/client'?enums:require(p),
+vm.runInNewContext(js,{module:moduleObj,exports:moduleObj.exports,require:p=>p==='./deliveryProof'?proofModule.exports:p==='./operationalEvidence'?{requireUploaded:async()=>{}}:p==='./prisma'?{prisma}:p==='@prisma/client'?enums:require(p),
   process:{env:{CLOUDINARY_CLOUD_NAME:'test-cloud'}},Date,URL,Intl,console});
 const portal=moduleObj.exports;
 let count=0;
 async function rejected(work,message){await assert.rejects(work,e=>e instanceof portal.DriverPortalError&&e.message.includes(message));count++;}
 let serial=0;
-const action=(kind,stopId)=>portal.performDriverAction({bookingId:'booking1',driverId:'driver1',requestId:'request_'+String(++serial).padStart(16,'0'),action:kind,stopId});
+const action=(kind,stopId)=>portal.performDriverAction({bookingId:'booking1',driverId:'driver1',requestId:'request_'+String(++serial).padStart(16,'0'),action:kind,stopId,...(kind==='COMPLETE_COLLECTION'?{collectionEvidence:{goodsCondition:'GOOD',photoUrls:['https://res.cloudinary.com/test-cloud/image/authenticated/v1/streamline-logistics/pod/booking1/stops/'+stopId+'/photo.jpg']}}:{})});
 const evidence=extra=>portal.submitStopEvidence({bookingId:'booking1',driverId:'driver1',stopId:'stop1',requestId:'evidence_'+String(++serial).padStart(16,'0'),
  recipientName:'Recipient',signatureUrl:'https://res.cloudinary.com/test-cloud/image/upload/v1/streamline-logistics/pod/booking1/signature.png',
  photoUrls:['https://res.cloudinary.com/test-cloud/image/upload/v1/streamline-logistics/pod/booking1/photo.jpg'],...extra});
@@ -53,7 +55,7 @@ async function arriveDelivery(){await portal.readDriverJob('booking1','driver1')
  state.onBreak=true;await rejected(()=>action('START'),'end your break');state.onBreak=false;
  state.shiftMissing=true;await rejected(()=>action('START'),'Clock in');state.shiftMissing=false;
  state.unsafe=true;await rejected(()=>action('START'),'unsafe defect');state.unsafe=false;
- await action('START');await rejected(()=>action('ARRIVE','stop1'),'current stop');await action('ARRIVE','stop0');await action('COMPLETE_COLLECTION','stop0');
+ await action('START');await rejected(()=>action('ARRIVE','stop1'),'current stop');await action('ARRIVE','stop0');await rejected(()=>portal.performDriverAction({bookingId:'booking1',driverId:'driver1',requestId:'collection_without_photo_001',action:'COMPLETE_COLLECTION',stopId:'stop0'}),'collection arrival photo');assert.equal(state.driverStops[0].status,'ARRIVED');await action('COMPLETE_COLLECTION','stop0');
  assert.equal(portal.safeDriverJob(state).nextStop.id,'stop1');count++;
  await action('EN_ROUTE','stop1');await action('ARRIVE','stop1');await rejected(()=>evidence({signatureUrl:''}),'signature');
  await rejected(()=>evidence({photoUrls:[]}),'photo');await rejected(()=>evidence({photoUrls:['https://example.com/photo.jpg']}),'uploaded');
@@ -65,13 +67,13 @@ async function arriveDelivery(){await portal.readDriverJob('booking1','driver1')
  await portal.reviewStopEvidence({stopId:'stop1',decision:'REJECT',reviewedBy:'Admin',notes:'Retry delivery'});await evidence({});
  assert.equal(state.status,'COMPLETED');assert.equal(state.driverIncidents.length,1);assert.ok(state.driverIncidents[0].notes.includes('FAILED_DELIVERY'));count++;
  state=fresh();await arriveDelivery();await evidence({outcome:'REFUSED_SIGNATURE',exceptionReason:'Recipient declined',signatureUrl:''});
- await portal.reviewStopEvidence({stopId:'stop1',decision:'APPROVE',reviewedBy:'Admin',notes:'Recipient verified by dispatch'});
- assert.equal(state.status,'COMPLETED');count++;
+ await rejected(()=>portal.reviewStopEvidence({stopId:'stop1',decision:'APPROVE',reviewedBy:'Admin',notes:'Recipient verified by dispatch'}),'signature');assert.equal(state.status,'IN_PROGRESS');await portal.reviewStopEvidence({stopId:'stop1',decision:'REJECT',reviewedBy:'Admin',notes:'Name and signature required'});await evidence({});assert.equal(state.status,'COMPLETED');count++;
  state=fresh();state.quote.extraDrops=[{address:'Extra delivery C',contactName:'Drop recipient'}];state.quote.journeyType='Return';state.quote.returnAddress='Return site D';
  const multi=await portal.readDriverJob('booking1','driver1');assert.equal(multi.stops.length,4);assert.equal(multi.stops[1].contactName,'Drop recipient');count++;
  await action('ACCEPT');await action('START');await action('ARRIVE','stop0');await action('COMPLETE_COLLECTION','stop0');
  for(const stopId of ['stop1','stop2','stop3']){await action('EN_ROUTE',stopId);await action('ARRIVE',stopId);await evidence({stopId});}
- assert.equal(state.status,'COMPLETED');assert.equal(state.driverStops.filter(s=>s.evidence).length,3);assert.equal(portal.safeDriverJob(state).nextStop,null);count++;
+ const proof=portal.safeDriverJob(state);assert.equal(proof.proofGroups.length,3);assert(proof.proofGroups.every(g=>g.collection.id==='stop0'));assert.equal(proof.missingProof.length,0);const original=state.driverStops[2].evidence.signatureUrl;state.driverStops[2].evidence.signatureUrl=null;assert(portal.deliveryProofMissing(state.driverStops).some(x=>x.includes('Drop 2: recipient signature')));state.driverStops[2].evidence.signatureUrl=original;count++;
+ assert.equal(state.status,'COMPLETED');assert.equal(state.driverStops.filter(s=>s.evidence).length,4);assert.equal(portal.safeDriverJob(state).nextStop,null);count++;
  state=fresh();await portal.readDriverJob('booking1','driver1');state.driverId='replacement';await rejected(()=>action('ACCEPT'),'no longer assigned');
  state=fresh();state.driverAssignedAt=new Date('2026-10-07T09:00:00Z');
  portal.requireAssignmentVersion(state,'2026-10-07T09:00:00Z','van1');count++;

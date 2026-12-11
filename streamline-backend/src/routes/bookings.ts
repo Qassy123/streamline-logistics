@@ -1,3 +1,4 @@
+import { deliveryProofGroups } from "../lib/deliveryProof";
 import {centralAdminAccess} from "../lib/centralAdmin";
 import {newNotices,checkNewNotice} from "../lib/adminNewNotices";
 import { assertFutureCollection } from "../lib/collectionSchedule";
@@ -1222,10 +1223,10 @@ router.get("/me/:bookingId/delivery-proof", async (req, res) => {
     if (!user) return res.status(401).json({ error: "Not authenticated." });
     const booking = await prisma.booking.findFirst({ where: { id: String(req.params.bookingId), userId: user.id, status: "COMPLETED" }, select: {
       reference: true, pod: { select: { recipientName: true, signatureUrl: true, photoUrl: true, deliveredAt: true } },
-      driverStops: { orderBy: { sequence: "asc" }, select: { id: true, label: true, address: true, completedAt: true, evidence: { select: { recipientName: true, signatureUrl: true, photoUrls: true } } } },
+      driverStops: { orderBy: { sequence: "asc" }, select: { id: true, type: true, label: true, address: true, completedAt: true, evidence: { select: { recipientName: true, signatureUrl: true, photoUrls: true } } } },
     } });
-    if (!booking) return res.status(404).json({ error: "Completed booking not found." });
-    res.setHeader("Cache-Control", "no-store"); return res.json({ booking });
+    if (!booking) return res.status(404).json({ error: "Delivery proof not found for your account." });
+    res.setHeader("Cache-Control", "no-store"); return res.json({ booking: { ...booking, proofGroups: deliveryProofGroups(booking.driverStops) } });
   } catch { return res.status(500).json({ error: "Unable to load delivery proof." }); }
 });
 

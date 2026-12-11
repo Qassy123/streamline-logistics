@@ -11,7 +11,7 @@ import {
   authenticateDriver, capturedDate, DriverAction, DriverPortalError, driverJobInclude,
   performDriverAction, readDriverJob, reconcileDriverActivity, reportDriverIncident,
   requestId, safeDriver, safeDriverJob, text, ukDateKey,
-  withBookingLock,
+  withBookingLock, deliveryProofMissing,
 } from "../lib/driverPortal";
 
 const router = express.Router();
@@ -84,11 +84,12 @@ router.get("/office-timesheets", driverRoute(async (_req, res, driver) => {
 router.post("/:bookingId/report-complete", driverRoute(async (req, res, driver) => {
   const bookingId = text(req.params.bookingId, 100);
   await withBookingLock(bookingId, async tx => {
-    const b = await tx.booking.findFirst({ where: { id: bookingId, driverId: driver.id }, include: { driverStops: { include: { evidence: true } } } });
+    const b = await tx.booking.findFirst({ where: { id: bookingId, driverId: driver.id }, include: { driverStops: { orderBy: { sequence: "asc" }, include: { evidence: true } } } });
     if (!b) throw new DriverPortalError(404, "Job not found.");
     if (b.driverCompletionReportedAt || b.status === "COMPLETED") return;
     if (b.status !== "IN_PROGRESS" || !b.driverJourneyStartedAt) throw new DriverPortalError(409, "Start this job before reporting completion.");
     if ((!b.commercialAllocation && !b.driverStops.length) || b.driverStops.some(s => s.status !== "COMPLETED" || s.evidence?.reviewStatus === "PENDING" || s.evidence?.reviewStatus === "REJECTED")) throw new DriverPortalError(409, "Complete every stop and resolve delivery exceptions first.");
+    if (b.driverStops.length) { const missing = deliveryProofMissing(b.driverStops); if (missing.length) throw new DriverPortalError(409, missing.join(" ")); }
     const now = new Date();
     await tx.booking.update({ where: { id: b.id }, data: { driverCompletionReportedAt: now, trackingEndedAt: now } });
     await tx.bookingTrackingEvent.create({ data: { bookingId, status: b.status, title: "Driver reported job completed", description: "Awaiting office completion review.", userVisible: true } });

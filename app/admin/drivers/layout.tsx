@@ -11,6 +11,7 @@ const tabs = [
   ["Shifts to allocate commercial", "/admin/drivers/office/commercial-allocate"],
   ["Shifts in progress commercial", "/admin/drivers/office/commercial-progress"],
   ["Completed shifts commercial", "/admin/drivers/office/commercial-completed"],
+  ["Delivery proof", "/admin/drivers/office/proof"],
   ["Employee pay rates", "/admin/drivers/office/pay-rates"], ["Employee timesheets + payslips", "/admin/drivers/office/timesheets"],
   ["Route / time + checksheets print", "/admin/drivers/office/sheets"], ["Shift + vehicle history", "/admin/drivers/office/history"],
 ];

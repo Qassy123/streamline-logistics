@@ -1,3 +1,4 @@
+import { deliveryProofGroups } from "../lib/deliveryProof";
 import express from "express";
 import bcrypt from "bcryptjs";
 import multer from "multer";
@@ -197,10 +198,18 @@ router.post("/complete/:id", route(async (req, res, admin) => {
   res.json({ booking: await prisma.$transaction(tx => completeOfficeBooking(tx, bookingId, admin.name)) });
 }));
 
+router.get("/proof", route(async (req, res) => {
+  const q = text(req.query.q, 100), page = Math.max(1, Math.min(10000, Number(req.query.page) || 1));
+  const where: Prisma.BookingWhereInput = { status: { in: ["IN_PROGRESS", "COMPLETED"] }, AND: [{ OR: [{ driverStops: { some: { evidence: { isNot: null } } } }, { pod: { isNot: null } }] }],
+    ...(q ? { OR: [{ reference: { contains: q, mode: "insensitive" } }, { user: { companyName: { contains: q, mode: "insensitive" } } }, { user: { name: { contains: q, mode: "insensitive" } } }] } : {}) };
+  const [bookings, total] = await Promise.all([prisma.booking.findMany({ where, orderBy: { updatedAt: "desc" }, take: 50, skip: (page - 1) * 50, select: { id: true, reference: true, status: true, user: { select: { name: true, companyName: true } } } }), prisma.booking.count({ where })]);
+  res.json({ bookings, pages: Math.max(1, Math.ceil(total / 50)) });
+}));
+
 router.get("/evidence/:id", route(async (req, res) => {
   const booking = await prisma.booking.findUniqueOrThrow({ where: { id: id(req.params.id) }, select: { id: true, reference: true, pod: true, driverStops: { orderBy: { sequence: "asc" }, include: { evidence: true } } } });
   // Use the existing evidence-link signer via the response middleware.
-  res.json({ booking });
+  res.json({ booking: { ...booking, proofGroups: deliveryProofGroups(booking.driverStops) } });
 }));
 router.post("/complete-contract/:id", route(async (req, res, admin) => {
   const bookingId = id(req.params.id);

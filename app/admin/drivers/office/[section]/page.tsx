@@ -1,4 +1,5 @@
 "use client";
+import DriverDeliveryProof from "@/components/admin/DriverDeliveryProof";
 import { useParams } from "next/navigation";
 import { OfficeQueue, queueTitles } from "@/components/admin/DriverOfficeQueues";
 import { EmployeePayRates, EmployeeTimesheets } from "@/components/admin/DriverOfficePay";
@@ -9,6 +10,7 @@ export default function DriverOfficePage() {
  if (section === "pay-rates") return <EmployeePayRates />;
  if (section === "timesheets") return <EmployeeTimesheets />;
  if (section === "sheets") return <DriverOfficeSheets />;
+ if (section === "proof") return <DriverDeliveryProof />;
  if (section === "history") return <DriverOfficeHistory />;
  return <p>Driver office section not found.</p>;
 }
