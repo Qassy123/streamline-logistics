@@ -10,10 +10,10 @@ type Shift = {
 };
 type ShiftRow = { id: string; reference: string; status: string; commercialAllocation: Shift };
 type Invoice = {
-  id: string; invoiceNumber: string; bookingId: string | null; invoiceType: string; status: string; total: string;
+  id: string; invoiceNumber: string; bookingId: string | null; invoiceType: string; status: string; subtotal: string; vatAmount: string; total: string;
   commercialPeriod: string; supplyDate?: string; commercialGroupId: string | null; commercialEmailStage: string | null;
   adjustments: { id: string; name: string; netAmount: string }[];
-  lines: { id: string; description: string; quantity: string; grossAmount: string }[];
+  lines: { id: string; description: string; quantity: string; netAmount: string; vatRate: string; grossAmount: string }[];
 };
 type Charge = { id: string; name: string; calculation: string; amount: string; type: string };
 type Overview = {
@@ -382,9 +382,17 @@ function CommercialInvoiceGroups({ overview, endpoint, canWrite, busy, run, refr
       <h3 className="font-bold">Invoice {invoice.invoiceNumber} · {status(invoice)}</h3>
       {group && <p>Included in <button className="font-semibold underline" onClick={() => setSelectedId(group.id)}>consolidated invoice {group.invoiceNumber}</button>.</p>}
       {groupMembers.length > 0 && <div className="grid gap-2">{groupMembers.map(rowButton)}</div>}
-      <dl className="space-y-2">{invoice.lines.map(line => <div key={line.id} className="flex justify-between gap-3">
-        <dt>{line.description}{Number(line.quantity) !== 1 ? ` × ${line.quantity}` : ""}</dt><dd>{money(line.grossAmount)}</dd>
-      </div>)}<div className="flex justify-between border-t pt-2 font-bold"><dt>Total</dt><dd>{money(invoice.total)}</dd></div></dl>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <h3 className="font-bold text-[#071D49]">Price breakdown</h3>
+        <dl className="mt-3 space-y-3 text-sm">
+          {invoice.lines.map(line => <div key={line.id} className="flex justify-between gap-4 border-b pb-2">
+            <dt>{line.description}{Number(line.quantity) !== 1 ? ` × ${line.quantity}` : ""}</dt><dd className="font-bold">{money(line.netAmount)}</dd>
+          </div>)}
+          <div className="flex justify-between gap-4 border-b pb-2"><dt>Subtotal (excluding VAT)</dt><dd className="font-bold">{money(invoice.subtotal)}</dd></div>
+          <div className="flex justify-between gap-4 border-b pb-2"><dt>{invoice.lines.length === 0 ? "VAT" : new Set(invoice.lines.map(line => Number(line.vatRate))).size === 1 ? `VAT @${Number(invoice.lines[0].vatRate)}%` : "VAT (mixed rates)"}</dt><dd className="font-bold">{money(invoice.vatAmount)}</dd></div>
+          <div className="flex justify-between gap-4 border-b pb-2"><dt>Total (including VAT)</dt><dd className="font-bold">{money(invoice.total)}</dd></div>
+        </dl>
+      </section>
       {invoice.status === "DRAFT" && (!group || group.status === "DRAFT") && canWrite && invoice.invoiceType === "SINGLE" && <InvoiceAdjustments key={invoice.id}
         invoice={invoice} overview={overview} busy={busy} run={run} refresh={refresh} />}
       <div className="flex flex-wrap gap-2">
