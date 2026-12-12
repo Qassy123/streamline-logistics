@@ -87,9 +87,10 @@ export default async function PaymentsPage({
 }: {
   searchParams: Promise<{
     quoteId?: string;
+    adminCheckout?: string;
   }>;
 }) {
-  const { quoteId } = await searchParams;
+  const { quoteId, adminCheckout } = await searchParams;
 
   if (!quoteId) return (
     <main className="min-h-screen bg-[#F4F8FF] px-4 py-10 text-[#071D49] sm:px-6">
@@ -262,6 +263,7 @@ export default async function PaymentsPage({
               </div>
 
               <PaymentActions
+                adminCheckout={adminCheckout === "1"}
                 quoteId={quote.id}
                 totalPrice={Number(quote.totalPrice || 0)}
               />

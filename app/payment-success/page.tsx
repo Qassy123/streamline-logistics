@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import BookingConfirmationDetails from "@/components/account/BookingConfirmationDetails";
 import PaymentSuccessAccountStatus from "@/components/account/PaymentSuccessAccountStatus";
 import {
@@ -23,6 +24,7 @@ type QuoteDetails = {
 
 type ConfirmedBookingDetails = {
   id: string;
+  collectionDate?: string;
   reference?: string | null;
   user?: {
     name?: string | null;
@@ -38,6 +40,7 @@ type ConfirmedBookingDetails = {
 
 type ConfirmCheckoutResponse = {
   success?: boolean;
+  adminCheckout?: boolean;
   booking?: ConfirmedBookingDetails | null;
   error?: string;
 };
@@ -48,7 +51,7 @@ const BACKEND_API_URL =
 async function confirmCheckout(
   quoteId?: string,
   sessionId?: string,
-): Promise<ConfirmedBookingDetails | null> {
+): Promise<ConfirmCheckoutResponse | null> {
   if (!quoteId || !sessionId) return null;
 
   try {
@@ -79,7 +82,7 @@ async function confirmCheckout(
       return null;
     }
 
-    return data?.booking || null;
+    return data;
   } catch (error) {
     console.error("Payment confirmation error:", error);
     return null;
@@ -109,14 +112,27 @@ export default async function PaymentSuccessPage({
   searchParams: Promise<{
     quoteId?: string;
     session_id?: string;
+    adminCheckout?: string;
     businessAccount?: string;
     businessAccountCreated?: string;
     tradeAccountApplication?: string;
   }>;
 }) {
-  const { quoteId, session_id } = await searchParams;
+  const { quoteId, session_id, adminCheckout } = await searchParams;
 
-  const confirmedBooking = await confirmCheckout(quoteId, session_id);
+  const confirmation = await confirmCheckout(quoteId, session_id);
+  if (confirmation?.success && confirmation.adminCheckout && confirmation.booking) {
+    const day = confirmation.booking.collectionDate?.slice(0, 10);
+    redirect(day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/bookings?date=${day}` : "/admin/bookings");
+  }
+  if (adminCheckout === "1") {
+    return <main className="min-h-screen bg-[#F4F8FF] p-6 text-[#071D49]"><section className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-white p-6">
+      <h1 className="text-2xl font-bold">Check admin payment confirmation</h1>
+      <p>Payment confirmation could not be verified for this admin checkout. Refresh this page to retry, or check Existing Bookings before attempting another payment.</p>
+      <a className="inline-block rounded-lg bg-[#006CFF] px-4 py-3 font-bold text-white" href="/admin/bookings">Return to Existing Bookings</a>
+    </section></main>;
+  }
+  const confirmedBooking = confirmation?.booking;
   const quote = await getQuote(quoteId);
 
   const bookingReference =

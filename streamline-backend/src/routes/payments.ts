@@ -244,7 +244,7 @@ async function findAvailableVehicle(params: {
   return findFleetVehicle(prisma, params);
 }
 
-async function createConfirmedBookingFromQuote(quoteId: string, userId?: string) {
+async function createConfirmedBookingFromQuote(quoteId: string) {
   const quote = await prisma.quote.findUnique({
     where: {
       id: quoteId,
@@ -270,7 +270,14 @@ async function createConfirmedBookingFromQuote(quoteId: string, userId?: string)
     throw new Error("A fixed collection window is required before booking.");
   }
 
-  const resolvedUserId = userId || quote.userId || undefined;
+  const resolvedUserId = quote.userId || undefined;
+  if (quote.booking && quote.booking.userId !== (quote.userId || null)) {
+    throw new Error("The booking and quote customer accounts do not match. Contact the office to review this payment.");
+  }
+  if (quote.booking && (["CONFIRMED", "ASSIGNED", "IN_PROGRESS", "COMPLETED"] as string[]).includes(quote.booking.status)) {
+    // A checkout refresh must not reset an existing booking or its driver/vehicle assignment.
+    return prisma.booking.findUniqueOrThrow({ where: { id: quote.booking.id }, include: { quote: true, vehicle: true, user: true, reservation: true, trackingEvents: { orderBy: { createdAt: "asc" } } } });
+  }
 
   const companySettings = await prisma.companySettings.findFirst({
     orderBy: { createdAt: "asc" },
@@ -1243,8 +1250,13 @@ router.post("/pay-later", async (req, res) => {
   }
 });
 
-router.post("/create-checkout-session", async (req, res) => {
+async function createCheckoutSession(req: import("express").Request, res: import("express").Response) {
   try {
+    const adminCheckout = req.path === "/admin/create-checkout-session";
+    if (adminCheckout) {
+      const access = requireAdmin(req);
+      if (!access.authorised) return res.status(access.status).json({ error: access.error });
+    }
     const { quoteId } = req.body;
 
     if (!quoteId) {
@@ -1285,8 +1297,8 @@ router.post("/create-checkout-session", async (req, res) => {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       customer_email: quote.customerEmail,
-      success_url: `${frontendUrl}/payment-success?quoteId=${quote.id}&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${frontendUrl}/payments?quoteId=${quote.id}&cancelled=true`,
+      success_url: `${frontendUrl}/payment-success?quoteId=${quote.id}&session_id={CHECKOUT_SESSION_ID}${adminCheckout ? "&adminCheckout=1" : ""}`,
+      cancel_url: `${frontendUrl}/payments?quoteId=${quote.id}&cancelled=true${adminCheckout ? "&adminCheckout=1" : ""}`,
       payment_method_types: ["card"],
       line_items: [
         {
@@ -1308,6 +1320,8 @@ router.post("/create-checkout-session", async (req, res) => {
         quoteId: quote.id,
         customerName: quote.customerName,
         customerEmail: quote.customerEmail,
+        ...(quote.userId ? { quoteUserId: quote.userId } : {}),
+        ...(adminCheckout ? { adminCheckout: "true" } : {}),
       },
     });
 
@@ -1322,11 +1336,12 @@ router.post("/create-checkout-session", async (req, res) => {
       error: "Failed to create checkout session",
     });
   }
-});
+}
+router.post("/create-checkout-session", createCheckoutSession);
+router.post("/admin/create-checkout-session", createCheckoutSession);
 
 router.post("/confirm-checkout-session", async (req, res) => {
   try {
-    const user = await getAuthenticatedUser(req);
     const quoteId = typeof req.body.quoteId === "string" ? req.body.quoteId : "";
     const sessionId =
       typeof req.body.sessionId === "string" ? req.body.sessionId : "";
@@ -1345,26 +1360,14 @@ router.post("/confirm-checkout-session", async (req, res) => {
       });
     }
 
-    if (session.metadata?.quoteId && session.metadata.quoteId !== quoteId) {
+    if (session.metadata?.quoteId !== quoteId) {
       return res.status(400).json({
         error: "Payment session does not match this quote.",
       });
     }
 
-    const quote = user
-      ? await prisma.quote.update({
-          where: {
-            id: quoteId,
-          },
-          data: {
-            userId: user.id,
-          },
-        })
-      : await prisma.quote.findUnique({
-          where: {
-            id: quoteId,
-          },
-        });
+    // The browser's customer login must never change the account selected on the quote.
+    const quote = await prisma.quote.findUnique({ where: { id: quoteId } });
 
     if (!quote || quote.archivedCustomerId) {
       return res.status(404).json({
@@ -1372,7 +1375,10 @@ router.post("/confirm-checkout-session", async (req, res) => {
       });
     }
 
-    const booking = await createConfirmedBookingFromQuote(quote.id, user?.id);
+    if (session.metadata?.quoteUserId && session.metadata.quoteUserId !== quote.userId) {
+      return res.status(409).json({ error: "The customer account on this quote has changed. Contact the office to review this payment." });
+    }
+    const booking = await createConfirmedBookingFromQuote(quote.id);
 
     const priorInvoice = await prisma.invoice.findFirst({
       where: { bookingId: booking.id },
@@ -1392,7 +1398,7 @@ router.post("/confirm-checkout-session", async (req, res) => {
         data: {
           bookingId: booking.id,
           invoiceId: priorInvoice?.id || null,
-          userId: user?.id || booking.userId || null,
+          userId: booking.userId || null,
           provider: "stripe",
           providerPaymentId: session.id,
           status: PaymentStatus.PAID,
@@ -1470,7 +1476,19 @@ router.post("/confirm-checkout-session", async (req, res) => {
 
     res.json({
       success: true,
-      booking,
+      booking: {
+        id: booking.id, reference: booking.reference, userId: booking.userId,
+        status: booking.status, collectionDate: booking.collectionDate,
+        user: booking.user ? {
+          id: booking.user.id, name: booking.user.name,
+          companyName: booking.user.companyName, legalEntity: booking.user.legalEntity,
+        } : null,
+        quote: booking.quote ? {
+          id: booking.quote.id, customerName: booking.quote.customerName,
+          companyName: booking.quote.companyName, legalEntity: booking.quote.legalEntity,
+        } : null,
+      },
+      adminCheckout: session.metadata?.adminCheckout === "true",
     });
   } catch (error) {
     console.error("Confirm checkout session error:", error);

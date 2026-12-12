@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { adminFetch } from "@/lib/adminFetch";
 import { CreditCard, Loader2, ReceiptText } from "lucide-react";
 
 const BACKEND_API_URL =
@@ -34,9 +35,11 @@ function money(value: number | undefined) {
 export default function PaymentActions({
   quoteId,
   totalPrice,
+  adminCheckout = false,
 }: {
   quoteId: string;
   totalPrice: number;
+  adminCheckout?: boolean;
 }) {
   const router = useRouter();
   const [options, setOptions] = useState<CheckoutOptions | null>(null);
@@ -51,7 +54,7 @@ export default function PaymentActions({
     async function loadOptions() {
       try {
         const token =
-          window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() || "";
+          adminCheckout ? "" : window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() || "";
 
         const response = await fetch(
           `${BACKEND_API_URL}/payments/checkout-options/${encodeURIComponent(
@@ -96,7 +99,7 @@ export default function PaymentActions({
     return () => {
       cancelled = true;
     };
-  }, [quoteId]);
+  }, [quoteId, adminCheckout]);
 
   async function payNow() {
     setWorking("card");
@@ -104,10 +107,10 @@ export default function PaymentActions({
 
     try {
       const token =
-        window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() || "";
+        adminCheckout ? "" : window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() || "";
 
-      const response = await fetch(
-        `${BACKEND_API_URL}/payments/create-checkout-session`,
+      const response = await (adminCheckout ? adminFetch : fetch)(
+        `${BACKEND_API_URL}/payments/${adminCheckout ? "admin/" : ""}create-checkout-session`,
         {
           method: "POST",
           headers: {
@@ -141,7 +144,7 @@ export default function PaymentActions({
 
     try {
       const token =
-        window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() || "";
+        adminCheckout ? "" : window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY)?.trim() || "";
 
       if (!token) {
         throw new Error("Please log in again to use your Trade Account.");

@@ -284,6 +284,13 @@ export default function AdminBookingsPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [selectedDate, setSelectedDate] = useState(() => dateInputValue());
+  useEffect(() => {
+    const day = new URLSearchParams(window.location.search).get("date");
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      const parsed = new Date(`${day}T00:00:00Z`);
+      if (Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === day) void Promise.resolve().then(() => setSelectedDate(day));
+    }
+  }, []);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
 
   const [loading, setLoading] = useState(true);

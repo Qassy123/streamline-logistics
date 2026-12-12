@@ -982,7 +982,7 @@ router.post("/admin/from-quote/:quoteId", async (req, res) => {
         action: "PAYMENT_REQUIRED",
         accountType: quote.user.accountType,
         quoteId: quote.id,
-        paymentUrl: `/payments?quoteId=${encodeURIComponent(quote.id)}`,
+        paymentUrl: `/payments?quoteId=${encodeURIComponent(quote.id)}&adminCheckout=1`,
       });
     }
 
