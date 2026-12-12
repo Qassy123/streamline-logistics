@@ -16,6 +16,7 @@ type Booking = {
   id: string;
   reference: string;
   status: string;
+  driverId?: string | null;
   collectionDate: string;
   estimatedStartTime?: string | null;
   collectionWindow: string;
@@ -121,7 +122,7 @@ export default function DashboardBookingsPage() {
         {error && <p role="alert" className="text-red-700">{error}</p>}
         {!loading && !error && !bookings.some(row => commercialShiftSection(row) === section) && <p>No shifts in this section.</p>}
         {!loading && !error && bookings.filter(row => commercialShiftSection(row) === section).map(shift =>
-          <details key={shift.id} className="rounded-2xl border border-[#D7E6FF] bg-[#F4F8FF] p-5">
+          <details key={shift.id} className="rounded-2xl border p-5 text-black" style={{ backgroundColor: shift.status === "COMPLETED" ? "#00FF22" : shift.driverId ? "#FF5F00" : "#FF0000", borderColor: shift.status === "COMPLETED" ? "#00FF22" : shift.driverId ? "#FF5F00" : "#FF0000" }}>
             <summary className="cursor-pointer font-bold">{shift.customerReference || shift.reference} · {formatDate(shift.collectionDate)}</summary>
             <div className="mt-4 grid gap-3 md:grid-cols-3">
               <Info label="Shift reference" value={shift.reference} />
@@ -202,7 +203,8 @@ export default function DashboardBookingsPage() {
               bookings.filter(booking=>bookingSection(booking,now)===section).map((booking) => (
                 <article
                   key={booking.id}
-                  className="rounded-3xl border border-[#D7E6FF] bg-[#F4F8FF] p-5 shadow-lg shadow-black/5 sm:p-6"
+                  className="rounded-3xl border p-5 text-black shadow-lg shadow-black/5 sm:p-6"
+                  style={{ backgroundColor: booking.status === "COMPLETED" ? "#00FF22" : booking.driverId ? "#FF5F00" : "#FF0000", borderColor: booking.status === "COMPLETED" ? "#00FF22" : booking.driverId ? "#FF5F00" : "#FF0000" }}
                 >
                   <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                     <div>
@@ -212,7 +214,7 @@ export default function DashboardBookingsPage() {
                         </span>
 
                         <div>
-                          <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#006CFF]">
+                          <p className="text-xs font-bold uppercase tracking-[0.18em] text-black">
                             {booking.status.replace(/_/g, " ")}
                           </p>
 
@@ -259,7 +261,7 @@ export default function DashboardBookingsPage() {
                       </div>
                     </div>
 
-                    <div className="rounded-3xl border border-[#D7E6FF] bg-white p-5 lg:w-72">
+                    <div className="rounded-3xl border border-[#D7E6FF] bg-transparent p-5 lg:w-72">
                       <p className="text-sm font-bold text-slate-500">
                         Total
                       </p>
@@ -303,8 +305,8 @@ export default function DashboardBookingsPage() {
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-[#D7E6FF] bg-white p-4">
-      <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">
+    <div className="rounded-2xl border border-[#D7E6FF] bg-transparent p-4">
+      <p className="text-xs font-bold uppercase tracking-[0.14em] text-black">
         {label}
       </p>
 

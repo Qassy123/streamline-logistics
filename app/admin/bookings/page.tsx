@@ -713,6 +713,7 @@ function BookingBlock({
   const interval = calendarInterval(booking, selectedDate);
   if(!interval&&booking.collectionDate.slice(0,10)!==selectedDate)return null;
   const needsDeliveryAddress = booking.commercialContractShift && !booking.deliveryAddress.trim();
+  const fill = booking.status === "COMPLETED" ? "#00FF22" : ["CANCELLED", "EXPIRED"].includes(booking.status) ? undefined : booking.driver?.id ? "#FF5F00" : "#FF0000";
   const timingLabel = interval ? bookingTimeText(booking) : booking.commercialContractShift ? "Time to be confirmed" : "Time not recorded";
   const left = interval ? interval.start / 60 * HOUR_WIDTH : 0;
   const width = interval ? (interval.end - interval.start) / 60 * HOUR_WIDTH : 260;
@@ -726,6 +727,7 @@ function BookingBlock({
         booking.status, !!booking.driver?.id,
       )}`}
       style={{
+        backgroundColor: fill, borderColor: fill, color: fill ? "#000000" : undefined,
         left: left + 3,
         top: lane*ROW_HEIGHT+12,
         width: Math.max(width - 6, 46),
