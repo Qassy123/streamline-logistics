@@ -60,7 +60,6 @@ const navigationItems: NavigationItem[] = [
     label: "Tracking",
     href: "/admin/tracking",
   },
-  { label: "Delivery Proof", href: "/admin/drivers/office/proof", exact: true },
   {
     label: "Pricing / Tariff",
     href: "/admin/pricing",
@@ -96,8 +95,6 @@ function isNavigationItemActive(
         pathname !== "/admin/customers/new")
     );
   }
-
-  if (item.href === "/admin/drivers" && pathname === "/admin/drivers/office/proof") return false;
 
   if (item.exact) {
     return pathname === item.href;

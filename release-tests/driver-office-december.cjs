@@ -80,6 +80,67 @@ async function test(name, fn) { await fn(); console.log('PASS ' + name); count++
     '../lib/fleetOperations': {}, '../lib/driverAttendance': {}, '../lib/fleetAvailability': {}, '../lib/driverOffice': office, '../lib/driverAssignmentSms': { driverSmsReady: () => false }, '../lib/operationalSheets': {}, '../lib/driverOfficePdf': {} });
   routeLoad('streamline-backend/src/routes/adminDriverOffice.ts');
   async function call(key, req = {}) { let status = 200, body; const res = { setHeader() {}, status(n) { status = n; return res; }, json(v) { body = v; return res; } }; await routes.get(key)({ params: { driverId: 'driver' }, query: {}, body: {}, ...req }, res); return { status, body }; }
+  await test('Queue badges count all six queues and move assigned and completed work without counting cancelled jobs', async () => {
+    role = 'SUPER_ADMIN';
+    const originalCount = db.booking.count;
+    const items = [
+      { commercial: false, status: 'CONFIRMED', driverId: null },
+      { commercial: false, status: 'CANCELLED', driverId: null },
+      { commercial: true, status: 'CONFIRMED', driverId: null },
+      { commercial: true, status: 'ASSIGNED', driverId: 'driver' },
+      { commercial: true, status: 'COMPLETED', driverId: 'driver' },
+    ];
+    db.booking.count = async ({ where }) => items.filter(b => {
+      const commercial = where.AND[0] === office.commercialWhere;
+      assert(commercial || where.AND[0] === office.businessWhere);
+      return b.commercial === commercial && (typeof where.status === 'string' ? b.status === where.status : where.status.in.includes(b.status)) &&
+        (where.driverId === undefined || (where.driverId === null ? b.driverId === null : b.driverId !== null));
+    }).length;
+    try {
+      let r = await call('GET /queue-counts');
+      assert.equal(r.status, 200);
+      assert.deepEqual(JSON.parse(JSON.stringify(r.body.counts)), { 'business-allocate': 1, 'business-transit': 0, 'business-completed': 0, 'commercial-allocate': 1, 'commercial-progress': 1, 'commercial-completed': 1 });
+      items[0].driverId = 'driver'; // Assignment reserves work before driver acceptance.
+      r = await call('GET /queue-counts');
+      assert.equal(r.body.counts['business-allocate'], 0); assert.equal(r.body.counts['business-transit'], 1);
+      items[0].status = 'COMPLETED';
+      r = await call('GET /queue-counts');
+      assert.equal(r.body.counts['business-transit'], 0); assert.equal(r.body.counts['business-completed'], 1);
+      const queue = await call('GET /queues', { query: { section: 'business-completed' } });
+      assert.equal(queue.body.total, r.body.counts['business-completed']);
+    } finally { db.booking.count = originalCount; }
+  });
+  await test('Queue counts reject staff without dispatch access', async () => {
+    for (const value of ['READ_ONLY', 'ACCOUNTS']) { role = value; assert.equal((await call('GET /queue-counts')).status, 403); }
+    role = 'DISPATCHER'; assert.equal((await call('GET /queue-counts')).status, 200);
+  });
+  await test('Delivery proof account dropdown includes all accounts and selects only account labels', async () => {
+    role = 'SUPER_ADMIN'; const originalUser = db.user;
+    db.user = { findMany: async args => {
+      assert.equal(args.take, undefined, 'Account list must not silently truncate');
+      assert.deepEqual(Object.keys(args.select).sort(), ['accountNumber', 'companyName', 'id', 'name']);
+      return [{ id: 'customer-a', name: 'Customer A', companyName: null, accountNumber: 'SL-01' }, { id: 'customer-b', name: 'Customer B', companyName: 'Company B', accountNumber: 'SL-02' }];
+    } };
+    try { const r = await call('GET /proof-accounts'); assert.equal(r.status, 200); assert.equal(r.body.accounts.length, 2); }
+    finally { db.user = originalUser; }
+  });
+  await test('Selected delivery proof account scopes both paginated results and totals while retaining reference search', async () => {
+    role = 'SUPER_ADMIN'; const findMany = db.booking.findMany, countBookings = db.booking.count;
+    let listWhere, totalWhere, listSkip;
+    db.booking.findMany = async args => { listWhere = args.where; listSkip = args.skip; return []; };
+    db.booking.count = async args => { totalWhere = args.where; return 51; };
+    try {
+      const r = await call('GET /proof', { query: { customerId: 'customer-a', q: 'SL#342', page: '2' } });
+      assert.equal(r.status, 200); assert.equal(r.body.pages, 2); assert.equal(listSkip, 50);
+      assert.equal(listWhere.userId, 'customer-a'); assert.equal(totalWhere.userId, 'customer-a');
+      assert.equal(listWhere.OR[0].reference.contains, 'SL#342');
+      assert(listWhere.AND[0].OR.some(v => v.pod));
+      const all = await call('GET /proof', { query: {} }); assert.equal(all.status, 200); assert.equal(listWhere.userId, undefined); assert.equal(listSkip, 0);
+    } finally { db.booking.findMany = findMany; db.booking.count = countBookings; }
+  });
+  await test('Delivery proof account list requires dispatch permissions', async () => {
+    role = 'READ_ONLY'; assert.equal((await call('GET /proof-accounts')).status, 403); role = 'SUPER_ADMIN';
+  });
   await test('Dispatcher and read-only users cannot access employee pay rates', async () => { for (const value of ['DISPATCHER', 'READ_ONLY']) { role = value; assert.equal((await call('GET /pay-rates')).status, 403); } });
   await test('Official payroll/HMRC never reports success before employer/provider setup', async () => { role = 'SUPER_ADMIN'; const r = await call('POST /payroll/:driverId/submit'); assert.equal(r.status, 503); assert.match(r.body.error, /PAYE registration/); });
   await test('Timesheet API rejects a non-Monday week before any persistence', async () => {

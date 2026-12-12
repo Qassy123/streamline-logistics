@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { officeRequest } from "@/lib/driverOffice";
 import { useAdminSession } from "@/components/admin/AdminSession";
 const tabs = [
   ["Add new driver’s profile", "/admin/drivers/add"], ["Drivers list", "/admin/drivers"],
@@ -29,5 +30,32 @@ function tabClasses(href: string, active: boolean) {
 }
 export default function DriverOfficeLayout({ children }: { children: ReactNode }) {
   const path = usePathname(), { admin } = useAdminSession();
-  return <div className="mx-auto max-w-[1500px] p-4 sm:p-6"><nav aria-label="Driver office sections" className="mb-6 flex flex-wrap gap-2">{tabs.filter(([label]) => !label.startsWith("Employee") || ["SUPER_ADMIN", "OFFICE_MANAGER", "ACCOUNTS"].includes(admin.role)).map(([label, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${tabClasses(href, path === href)}`}>{label}</Link>)}</nav>{children}</div>;
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!["SUPER_ADMIN", "OFFICE_MANAGER", "DISPATCHER"].includes(admin.role)) return;
+    let disposed = false, generation = 0;
+    const controller = new AbortController();
+    const refresh = async () => {
+      if (document.visibilityState === "hidden") return;
+      const cycle = ++generation;
+      try {
+        const result = await officeRequest<{ counts: Record<string, number> }>("/queue-counts", undefined, "GET", controller.signal);
+        if (!disposed && cycle === generation) setCounts(result.counts);
+      } catch {
+        if (!disposed && cycle === generation) setCounts({});
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("driver-office-queues-changed", refresh);
+    return () => {
+      disposed = true; controller.abort(); window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("driver-office-queues-changed", refresh);
+    };
+  }, [path, admin.role]);
+  return <div className="mx-auto max-w-[1500px] p-4 sm:p-6"><nav aria-label="Driver office sections" className="mb-6 flex flex-wrap gap-2">{tabs.filter(([label]) => !label.startsWith("Employee") || ["SUPER_ADMIN", "OFFICE_MANAGER", "ACCOUNTS"].includes(admin.role)).map(([label, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${tabClasses(href, path === href)}`}>{label}{trafficLightClasses[href] && counts[href.split("/").pop()!] > 0 && <span className="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-slate-950" aria-label={`${counts[href.split("/").pop()!]} items`}>{counts[href.split("/").pop()!]}</span>}</Link>)}</nav>{children}</div>;
 }

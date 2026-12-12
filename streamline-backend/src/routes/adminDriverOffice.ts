@@ -160,13 +160,25 @@ router.post("/vehicles/:driverId", route(async (req, res, admin) => {
   }); res.json({ success: true });
 }));
 
+const queueSections = ["business-allocate", "business-transit", "business-completed", "commercial-allocate", "commercial-progress", "commercial-completed"];
+function queueWhere(section: string): Prisma.BookingWhereInput {
+  const completed = section.endsWith("completed");
+  return { AND: [section.startsWith("commercial") ? commercialWhere : businessWhere],
+    status: completed ? "COMPLETED" : { in: ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"] },
+    ...(!completed ? { driverId: section.endsWith("allocate") ? null : { not: null } } : {}) };
+}
+router.get("/queue-counts", route(async (_req, res) => {
+  await processOfficeCompletions();
+  const counts = await Promise.all(queueSections.map(async section => [section, await prisma.booking.count({ where: queueWhere(section) })] as const));
+  res.json({ counts: Object.fromEntries(counts) });
+}));
+
 router.get("/queues", route(async (req, res) => {
   await processOfficeCompletions();
-  const section = text(req.query.section), commercial = section.startsWith("commercial"), completed = section.endsWith("completed"), allocate = section.endsWith("allocate");
-  if (!["business-allocate", "business-transit", "business-completed", "commercial-allocate", "commercial-progress", "commercial-completed"].includes(section)) throw new DriverPortalError(400, "Choose a booking queue.");
+  const section = text(req.query.section), completed = section.endsWith("completed");
+  if (!queueSections.includes(section)) throw new DriverPortalError(400, "Choose a booking queue.");
   const q = text(req.query.q, 100), page = Math.max(1, Math.min(10000, Number(req.query.page) || 1));
-  const where: Prisma.BookingWhereInput = { AND: [commercial ? commercialWhere : businessWhere], ...(id(req.query.customerId) ? { userId: id(req.query.customerId) } : {}), status: completed ? "COMPLETED" : { in: ["CONFIRMED", "ASSIGNED", "IN_PROGRESS"] },
-    ...(!completed ? { driverId: allocate ? null : { not: null } } : {}),
+  const where: Prisma.BookingWhereInput = { ...queueWhere(section), ...(id(req.query.customerId) ? { userId: id(req.query.customerId) } : {}),
     ...(q ? { OR: [{ reference: { contains: q, mode: "insensitive" } }, { customerReference: { contains: q, mode: "insensitive" } }, { user: { companyName: { contains: q, mode: "insensitive" } } }, { user: { name: { contains: q, mode: "insensitive" } } }, { driver: { name: { contains: q, mode: "insensitive" } } }, { vehicle: { registration: { contains: q, mode: "insensitive" } } }] } : {}) };
   const [bookings, total] = await Promise.all([prisma.booking.findMany({ where, include: { user: { select: { companyName: true, name: true } }, quote: { select: { companyName: true, customerName: true, vehicleSize: true } }, vehicle: true, driver: { select: { name: true } }, commercialContractShift: true },
     orderBy: completed ? [{ officeCompletedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }] : [{ collectionDate: "asc" }, { estimatedStartTime: "asc" }], take: 50, skip: (page - 1) * 50 }), prisma.booking.count({ where })]);
@@ -198,9 +210,17 @@ router.post("/complete/:id", route(async (req, res, admin) => {
   res.json({ booking: await prisma.$transaction(tx => completeOfficeBooking(tx, bookingId, admin.name)) });
 }));
 
+router.get("/proof-accounts", route(async (_req, res) => {
+  const accounts = await prisma.user.findMany({
+    select: { id: true, accountNumber: true, companyName: true, name: true },
+    orderBy: [{ companyName: { sort: "asc", nulls: "last" } }, { name: "asc" }, { id: "asc" }],
+  });
+  res.json({ accounts });
+}));
+
 router.get("/proof", route(async (req, res) => {
   const q = text(req.query.q, 100), page = Math.max(1, Math.min(10000, Number(req.query.page) || 1));
-  const where: Prisma.BookingWhereInput = { status: { in: ["IN_PROGRESS", "COMPLETED"] }, AND: [{ OR: [{ driverStops: { some: { evidence: { isNot: null } } } }, { pod: { isNot: null } }] }],
+  const where: Prisma.BookingWhereInput = { ...(id(req.query.customerId) ? { userId: id(req.query.customerId) } : {}), status: { in: ["IN_PROGRESS", "COMPLETED"] }, AND: [{ OR: [{ driverStops: { some: { evidence: { isNot: null } } } }, { pod: { isNot: null } }] }],
     ...(q ? { OR: [{ reference: { contains: q, mode: "insensitive" } }, { user: { companyName: { contains: q, mode: "insensitive" } } }, { user: { name: { contains: q, mode: "insensitive" } } }] } : {}) };
   const [bookings, total] = await Promise.all([prisma.booking.findMany({ where, orderBy: { updatedAt: "desc" }, take: 50, skip: (page - 1) * 50, select: { id: true, reference: true, status: true, user: { select: { name: true, companyName: true } } } }), prisma.booking.count({ where })]);
   res.json({ bookings, pages: Math.max(1, Math.ceil(total / 50)) });
