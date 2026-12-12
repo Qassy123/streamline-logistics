@@ -187,7 +187,9 @@ function formatDate(value?: string | null) {
   }).format(parsed);
 }
 
-function displayAccountType(type: AccountType) {
+function displayAccountType(customer: Customer) {
+  if (customer.commercialTariffAssignment) return "Commercial Account";
+  const type = customer.accountType;
   if (type === "TRADE") {
     return "Trade Credit Account";
   }
@@ -1308,7 +1310,7 @@ export default function CustomerAccountPage() {
 
             <DetailRow
               label="Account Type"
-              value={displayAccountType(customer.accountType)}
+              value={displayAccountType(customer)}
             />
 
             <DetailRow
