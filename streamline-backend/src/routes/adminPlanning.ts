@@ -3,6 +3,7 @@ import { vehicleComplianceBlocks } from "../lib/vehicleCompliance";
 import { calendarBookingRange } from "../lib/calendarBookingRange";
 import { ukMidnight } from "../lib/driverPayroll";
 import { readFleetAvailability } from "../lib/fleetAvailability";
+import { getReservationWindow } from "../lib/reservationWindow";
 import {
   BookingStatus,
   Prisma,
@@ -181,6 +182,31 @@ async function hasDriverConflict(
 
   return Boolean(conflict);
 }
+
+router.get("/vehicle-availability", async (req, res) => {
+  const admin = requireAdmin(req);
+  if (!admin.authorised) return res.status(admin.status).json({ error: admin.error });
+  res.setHeader("Cache-Control", "no-store");
+  let window;
+  try { window = getReservationWindow(getString(req.query.collectionDate), getString(req.query.collectionWindow), 6); }
+  catch { return res.status(400).json({ error: "Choose a valid collection date and window." }); }
+  try {
+    const drivers = await prisma.driver.findMany({ where: { active: true, status: "ACTIVE", vehicleId: { not: null } }, select: { id: true, vehicleId: true } });
+    const assignedDrivers = drivers.flatMap(driver => driver.vehicleId ? [{ id: driver.id, vehicleId: driver.vehicleId }] : []);
+    const rows = await readFleetAvailability(prisma, {
+      startsAt: window.reservedFrom, endsAt: window.reservedUntil, purpose: "BOOKING",
+      vehicleType: getString(req.query.vehicleType) || undefined, assignedDrivers,
+    });
+    res.json({ vehicles: rows.filter(row => row.vehicle.active).map(row => ({
+      id: row.vehicle.id, available: row.available, driverBlocked: row.driverReasons.length > 0,
+      reason: row.reasons.join(" "),
+    })) });
+  } catch (error) {
+    if (error instanceof DriverPortalError) return res.status(error.status).json({ error: error.message });
+    console.error("Planning vehicle/driver availability failed", error);
+    res.status(500).json({ error: "Unable to check vehicle and driver availability. Refresh before trying again." });
+  }
+});
 
 router.get("/", async (req, res) => {
   const admin = requireAdmin(req);

@@ -76,6 +76,15 @@ type Customer = {
   accountType?: string;
 };
 
+type DraftVehicleAvailability = { id: string; available: boolean; driverBlocked: boolean; reason: string };
+async function loadDraftVehicleAvailability(collectionDate: string, collectionWindow: string, vehicleType: string, signal?: AbortSignal): Promise<DraftVehicleAvailability[]> {
+  const query = new URLSearchParams({ collectionDate, collectionWindow, vehicleType });
+  const response = await adminFetch(`${API_BASE}/api/admin/planning/vehicle-availability?${query}`, { cache: "no-store", signal });
+  const data = await response.json();
+  if (!response.ok || !Array.isArray(data.vehicles)) throw new Error(data.error || "Unable to check vehicle and driver availability.");
+  return data.vehicles;
+}
+
 type Vehicle = {
   assignedDriverNames?: string[];
   id: string;
@@ -416,6 +425,30 @@ export default function AdminPlanningBoardPage() {
   const [savedDraftReference, setSavedDraftReference] = useState("");
   const [draftVehicleId, setDraftVehicleId] = useState("");
   const [draftWindow, setDraftWindow] = useState("08:00-10:00");
+  const [draftAvailability, setDraftAvailability] = useState<{ key: string; rows: DraftVehicleAvailability[]; error: string } | null>(null);
+  const [draftAvailabilityAttempt, setDraftAvailabilityAttempt] = useState(0);
+  const draftVehicleType = String(customerFormPayload?.vehicleSize || "");
+  const draftAvailabilityKey = `${planningDate}|${draftWindow}|${draftVehicleType}`;
+  const draftAvailabilityReady = draftAvailability?.key === draftAvailabilityKey && !draftAvailability.error;
+  const selectedDraftAvailable = draftAvailabilityReady && draftAvailability?.rows.some(row => row.id === draftVehicleId && row.available);
+  useEffect(() => {
+    if (!planningOpen || !calculation || !draftVehicleType || createdBookingId) return;
+    const controller = new AbortController();
+    let version = 0;
+    async function refreshAvailability() {
+      const current = ++version;
+      try {
+        const rows = await loadDraftVehicleAvailability(planningDate, draftWindow, draftVehicleType, controller.signal);
+        if (!controller.signal.aborted && current === version) setDraftAvailability({ key: draftAvailabilityKey, rows, error: "" });
+      } catch (error) {
+        if (!controller.signal.aborted && current === version) setDraftAvailability({ key: draftAvailabilityKey, rows: [], error: error instanceof Error ? error.message : "Unable to check availability." });
+      }
+    }
+    void refreshAvailability();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refreshAvailability(); }, 30000);
+    window.addEventListener("focus", refreshAvailability);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refreshAvailability); };
+  }, [planningOpen, calculation, draftVehicleType, createdBookingId, planningDate, draftWindow, draftAvailabilityKey, draftAvailabilityAttempt]);
   const [dragTarget, setDragTarget] = useState<{
     vehicleId: string;
     collectionWindow: string;
@@ -891,6 +924,9 @@ export default function AdminPlanningBoardPage() {
     setMessage("");
 
     try {
+      const availability = await loadDraftVehicleAvailability(planningDate, collectionWindow, vehicle.vehicleType);
+      const selected = availability.find(row => row.id === vehicle.id);
+      if (!selected?.available) throw new Error(selected?.reason || "This vehicle or its assigned driver is unavailable for the selected time. Choose another vehicle or collection window.");
       /*
        * Recalculate against the exact vehicle type being assigned.
        * This keeps the final stored charge aligned with the physical vehicle
@@ -1492,9 +1528,12 @@ export default function AdminPlanningBoardPage() {
                     {money(calculation?.totalPrice)}
                   </p>
                   <label className="mt-4 block text-sm font-bold">Vehicle
-                    <select value={draftVehicleId} onChange={event => setDraftVehicleId(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 font-normal">
+                    <select value={draftVehicleId} disabled={!draftAvailabilityReady || assigning} onChange={event => setDraftVehicleId(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 font-normal">
                       <option value="">Choose vehicle</option>
-                      {canonicalVehicles.filter(vehicle => vehicle.vehicleType === customerFormPayload?.vehicleSize).map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.registration || vehicle.name} ({vehicle.vehicleType.toUpperCase()} - {vehicle.assignedDriverNames?.join(", ") || "No driver assigned"})</option>)}
+                      {canonicalVehicles.filter(vehicle => vehicle.vehicleType === customerFormPayload?.vehicleSize).map(vehicle => {
+                        const availability = draftAvailabilityReady ? draftAvailability?.rows.find(row => row.id === vehicle.id) : undefined;
+                        return <option key={vehicle.id} value={vehicle.id} disabled={!availability?.available}>{vehicle.registration || vehicle.name} ({vehicle.vehicleType.toUpperCase()} - {vehicle.assignedDriverNames?.join(", ") || "No driver assigned"}){availability && !availability.available ? availability.driverBlocked ? " — Driver unavailable" : " — Unavailable" : ""}</option>;
+                      })}
                     </select>
                   </label>
                   <label className="mt-3 block text-sm font-bold">Collection window (UK)
@@ -1503,7 +1542,8 @@ export default function AdminPlanningBoardPage() {
                     </select>
                   </label>
                   <p className="mt-3 text-sm">Date: {planningDate}. Van availability is checked when you create the booking. The minimum six-hour reservation still applies.</p>
-                  <button type="button" disabled={!draftVehicleId || assigning} onClick={() => { const vehicle = canonicalVehicles.find(item => item.id === draftVehicleId); if (vehicle) void submitDraft(vehicle, draftWindow); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#FF6A00] px-4 py-3 font-bold text-white disabled:opacity-50">Create booking</button>
+                  {draftAvailability?.key === draftAvailabilityKey && draftAvailability.error ? <p role="alert" className="mt-2 text-sm text-red-700">{draftAvailability.error} <button type="button" className="font-semibold underline" onClick={() => setDraftAvailabilityAttempt(value => value + 1)}>Retry availability check</button></p> : !draftAvailabilityReady ? <p role="status" className="mt-2 text-sm">Checking vehicle and driver availability…</p> : null}
+                  <button type="button" disabled={!draftVehicleId || !selectedDraftAvailable || assigning} onClick={() => { const vehicle = canonicalVehicles.find(item => item.id === draftVehicleId); if (vehicle) void submitDraft(vehicle, draftWindow); }} className="mt-4 min-h-12 w-full rounded-xl bg-[#FF6A00] px-4 py-3 font-bold text-white disabled:opacity-50">Create booking</button>
 
                 </>
               )}

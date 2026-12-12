@@ -161,7 +161,7 @@ function AdminLayoutContent({
                     className={[
                       "flex min-h-11 items-center whitespace-nowrap rounded-lg border px-4 text-center text-sm font-semibold transition",
                       active
-                        ? "border-[#FF6A00] bg-[#FF6A00] text-white shadow-sm"
+                        ? "border-[#7C3AED] bg-[#7C3AED] text-white shadow-sm"
                         : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-950",
                     ].join(" ")}
                   >

@@ -24,8 +24,8 @@ const trafficLightClasses: Record<string, string> = {
   "/admin/drivers/office/commercial-completed": "border-[#00FF22] bg-[#00FF22] text-black",
 };
 function tabClasses(href: string, active: boolean) {
-  if (trafficLightClasses[href]) return `${trafficLightClasses[href]}${active ? " ring-2 ring-[#071D49] ring-offset-2" : ""}`;
-  return active ? "border-orange-600 bg-orange-600 text-white" : "border-slate-300 bg-white";
+  if (active) return "border-[#7C3AED] bg-[#7C3AED] text-white ring-2 ring-[#7C3AED] ring-offset-2";
+  return trafficLightClasses[href] || "border-slate-300 bg-white";
 }
 export default function DriverOfficeLayout({ children }: { children: ReactNode }) {
   const path = usePathname(), { admin } = useAdminSession();

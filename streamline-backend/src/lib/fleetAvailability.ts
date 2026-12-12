@@ -8,6 +8,7 @@ export type AvailabilityPurpose = "QUOTE" | "ALLOCATION" | "BOOKING" | "CURRENT"
 export type AvailabilityOptions = {
   startsAt: Date; endsAt: Date; vehicleType?: string; vehicleId?: string;
   bookingId?: string; quoteId?: string; driverId?: string; purpose?: AvailabilityPurpose;
+  assignedDrivers?: { id: string; vehicleId: string }[];
 };
 export const SIX_HOURS = 6 * 60 * 60 * 1000;
 export const capacityEnd = (start: Date, end: Date) => new Date(Math.max(+end, +start + SIX_HOURS));
@@ -23,8 +24,10 @@ export async function readFleetAvailability(db: Reader, options: AvailabilityOpt
   if (!Number.isFinite(+startsAt) || !Number.isFinite(+endsAt) || endsAt <= startsAt) throw new DriverPortalError(400, "Choose a valid start and end time.");
   const vehicles = await db.vehicle.findMany({ where: { vehicleType: options.vehicleType ? options.vehicleType : { in: categories }, ...(options.vehicleId ? { id: options.vehicleId } : {}) }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
   const ids = vehicles.map(v => v.id), scope = { vehicleId: { in: ids } };
+  const bookingScope = options.driverId ? { OR: [scope, { driverId: options.driverId }] }
+    : options.assignedDrivers?.length ? { OR: [scope, { driverId: { in: options.assignedDrivers.map(driver => driver.id) } }] } : scope;
   const [bookings, reservations, allocations, maintenance, defects, settings] = await Promise.all([
-    db.booking.findMany({ where: { ...(options.driverId ? { OR: [scope, { driverId: options.driverId }] } : scope), AND: [{ OR: [{ status: { in: [...activeStatuses] } }, { status: "COMPLETED", estimatedStartTime: { lt: endsAt }, estimatedEndTime: { gt: lookback } }] }], ...(options.bookingId ? { id: { not: options.bookingId } } : {}) }, take: 2001 }),
+    db.booking.findMany({ where: { ...bookingScope, AND: [{ OR: [{ status: { in: [...activeStatuses] } }, { status: "COMPLETED", estimatedStartTime: { lt: endsAt }, estimatedEndTime: { gt: lookback } }] }], ...(options.bookingId ? { id: { not: options.bookingId } } : {}) }, take: 2001 }),
     db.vehicleReservation.findMany({ where: { ...scope, status: { in: ["ACTIVE", "CONFIRMED"] }, reservedFrom: { lt: endsAt }, reservedUntil: { gt: lookback }, OR: [{ status: "CONFIRMED" }, { expiresAt: null }, { expiresAt: { gt: now } }] } }),
     db.driverVehicleAllocation.findMany({ where: { ...(options.driverId ? { OR: [scope, { driverId: options.driverId }] } : scope), cancelledAt: null, startsAt: { lt: endsAt }, endsAt: { gt: lookback } } }),
     db.vehicleMaintenanceRecord.findMany({ where: { ...scope, completedAt: null, cancelledAt: null, startsAt: { lt: endsAt }, endsAt: { gt: startsAt } } }),
@@ -80,6 +83,9 @@ export async function readFleetAvailability(db: Reader, options: AvailabilityOpt
     if (overdue || start < endsAt && end > startsAt) {
       add(booking.vehicleId, booking.status === "IN_PROGRESS" ? "On delivery" : "Booked", overdue ? null : end, booking.status === "IN_PROGRESS" ? "OUT_ON_JOB" : "RESERVED");
       if (booking.driverId === options.driverId) for (const van of vehicles) add(van.id, "Driver has booked work", overdue ? null : end, "RESERVED");
+      for (const driver of options.assignedDrivers || []) if (booking.driverId === driver.id) {
+        add(driver.vehicleId, "Driver has booked work", overdue ? null : end, "RESERVED");
+      }
     }
   }
   const priority = ["INACTIVE", "UNSAFE_DEFECT", "MAINTENANCE", "OUT_ON_JOB", "COMPLIANCE_EXPIRED", "SERVICE_DUE", "ALLOCATED", "RESERVED"];
