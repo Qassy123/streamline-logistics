@@ -77,6 +77,7 @@ type Customer = {
 };
 
 type Vehicle = {
+  assignedDriverNames?: string[];
   id: string;
   name: string;
   vehicleType: string;
@@ -203,6 +204,7 @@ type Calculation = {
 };
 
 type PlanningPayload = {
+  drivers?: { name: string; vehicleId?: string | null; vehicle?: { id: string } | null }[];
   bookings?: Booking[];
   vehicles?: Vehicle[];
   error?: string;
@@ -541,7 +543,12 @@ export default function AdminPlanningBoardPage() {
         setBookings((payload.bookings || []).filter(booking => booking.collectionDate.slice(0, 10) === planningDate || calendarInterval(booking, planningDate)));
         const fleet = new Map((payload.vehicles || []).map(vehicle => [vehicle.id, vehicle]));
         for (const booking of payload.bookings || []) if (booking.vehicle) fleet.set(booking.vehicle.id, booking.vehicle);
-        setVehicles([...fleet.values()]);
+        setVehicles([...fleet.values()].map(vehicle => ({
+          ...vehicle,
+          assignedDriverNames: (payload.drivers || [])
+            .filter(driver => (driver.vehicleId || driver.vehicle?.id) === vehicle.id)
+            .map(driver => driver.name),
+        })));
       } catch (requestError) {
         setBookings([]);
         setVehicles([]);
@@ -1487,7 +1494,7 @@ export default function AdminPlanningBoardPage() {
                   <label className="mt-4 block text-sm font-bold">Vehicle
                     <select value={draftVehicleId} onChange={event => setDraftVehicleId(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 font-normal">
                       <option value="">Choose vehicle</option>
-                      {canonicalVehicles.filter(vehicle => vehicle.vehicleType === customerFormPayload?.vehicleSize).map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.registration || vehicle.name}</option>)}
+                      {canonicalVehicles.filter(vehicle => vehicle.vehicleType === customerFormPayload?.vehicleSize).map(vehicle => <option key={vehicle.id} value={vehicle.id}>{vehicle.registration || vehicle.name} ({vehicle.vehicleType.toUpperCase()} - {vehicle.assignedDriverNames?.join(", ") || "No driver assigned"})</option>)}
                     </select>
                   </label>
                   <label className="mt-3 block text-sm font-bold">Collection window (UK)
