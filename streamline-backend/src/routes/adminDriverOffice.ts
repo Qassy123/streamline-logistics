@@ -161,6 +161,14 @@ router.post("/vehicles/:driverId", route(async (req, res, admin) => {
 }));
 
 const queueSections = ["business-allocate", "business-transit", "business-completed", "commercial-allocate", "commercial-progress", "commercial-completed"];
+const completedCheckKind = "COMPLETED_QUEUE_CHECKED";
+async function checkedCompletedIds(bookingIds?: string[]) {
+  const records = await prisma.driverOfficeRecord.findMany({
+    where: { kind: completedCheckKind, bookingId: bookingIds ? { in: bookingIds } : { not: null } },
+    select: { bookingId: true },
+  });
+  return records.flatMap(record => record.bookingId ? [record.bookingId] : []);
+}
 function queueWhere(section: string): Prisma.BookingWhereInput {
   const completed = section.endsWith("completed");
   return { AND: [section.startsWith("commercial") ? commercialWhere : businessWhere],
@@ -169,8 +177,24 @@ function queueWhere(section: string): Prisma.BookingWhereInput {
 }
 router.get("/queue-counts", route(async (_req, res) => {
   await processOfficeCompletions();
-  const counts = await Promise.all(queueSections.map(async section => [section, await prisma.booking.count({ where: queueWhere(section) })] as const));
+  const checkedIds = await checkedCompletedIds();
+  const counts = await Promise.all(queueSections.map(async section => [section, await prisma.booking.count({ where: {
+    ...queueWhere(section), ...(section.endsWith("completed") ? { id: { notIn: checkedIds } } : {}),
+  } })] as const));
   res.json({ counts: Object.fromEntries(counts) });
+}));
+
+router.post("/completed/:id/check", route(async (req, res, admin) => {
+  const bookingId = id(req.params.id);
+  const booking = await prisma.booking.findFirst({ where: { id: bookingId, status: "COMPLETED", OR: [businessWhere, commercialWhere] }, select: { id: true } });
+  if (!booking) throw new DriverPortalError(404, "Completed booking not found.");
+  await prisma.driverOfficeRecord.upsert({
+    where: { recordKey: recordKey(completedCheckKind, bookingId) },
+    create: { kind: completedCheckKind, recordKey: recordKey(completedCheckKind, bookingId), bookingId,
+      createdBy: admin.id, payload: { checkedAt: new Date().toISOString(), checkedBy: admin.name } },
+    update: {},
+  });
+  res.json({ success: true });
 }));
 
 router.get("/queues", route(async (req, res) => {
@@ -182,7 +206,8 @@ router.get("/queues", route(async (req, res) => {
     ...(q ? { OR: [{ reference: { contains: q, mode: "insensitive" } }, { customerReference: { contains: q, mode: "insensitive" } }, { user: { companyName: { contains: q, mode: "insensitive" } } }, { user: { name: { contains: q, mode: "insensitive" } } }, { driver: { name: { contains: q, mode: "insensitive" } } }, { vehicle: { registration: { contains: q, mode: "insensitive" } } }] } : {}) };
   const [bookings, total] = await Promise.all([prisma.booking.findMany({ where, include: { user: { select: { companyName: true, name: true } }, quote: { select: { companyName: true, customerName: true, vehicleSize: true } }, vehicle: true, driver: { select: { name: true } }, commercialContractShift: true },
     orderBy: completed ? [{ officeCompletedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }] : [{ collectionDate: "asc" }, { estimatedStartTime: "asc" }], take: 50, skip: (page - 1) * 50 }), prisma.booking.count({ where })]);
-  res.json({ bookings, total, page, pages: Math.max(1, Math.ceil(total / 50)) });
+  const checkedIds = new Set(completed ? await checkedCompletedIds(bookings.map(booking => booking.id)) : []);
+  res.json({ bookings: bookings.map(booking => ({ ...booking, completionChecked: checkedIds.has(booking.id) })), total, page, pages: Math.max(1, Math.ceil(total / 50)) });
 }));
 
 router.get("/candidates/:id", route(async (req, res) => {

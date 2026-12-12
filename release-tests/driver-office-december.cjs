@@ -24,7 +24,7 @@ const tx = {
   bookingTrackingEvent: { create: async () => ({}) }, auditLog: { create: async r => audits.push(r) },
   driver: { findUnique: async () => ({ id: 'driver' }), update: async () => ({}) }, vehicle: { updateMany: async () => ({ count: 1 }) },
 };
-const db = { ...tx, $transaction: async work => work(tx) };
+const db = { ...tx, driverOfficeRecord: { findMany: async () => [] }, $transaction: async work => work(tx) };
 const portal = { DriverPortalError: PortalError, reconcileDriverActivity: async () => {}, text: v => typeof v === 'string' ? v.trim() : '', ukDateKey: d => new Date(d).toISOString().slice(0, 10) };
 const load = loader({ './prisma': { prisma: db }, '../lib/prisma': { prisma: db }, './driverPortal': portal, '../lib/driverPortal': portal,
   './fleetOperations': { fleetMutation: async () => {} } });
@@ -109,6 +109,46 @@ async function test(name, fn) { await fn(); console.log('PASS ' + name); count++
       const queue = await call('GET /queues', { query: { section: 'business-completed' } });
       assert.equal(queue.body.total, r.body.counts['business-completed']);
     } finally { db.booking.count = originalCount; }
+  });
+  await test('Checking completed work clears only its notification and persists for other office users', async () => {
+    role = 'SUPER_ADMIN';
+    const original = { record: db.driverOfficeRecord, count: db.booking.count, findFirst: db.booking.findFirst, findMany: db.booking.findMany };
+    const saved = new Map();
+    const items = [{ id: 'business-done', commercial: false, status: 'COMPLETED' }, { id: 'commercial-done', commercial: true, status: 'COMPLETED' }, { id: 'business-active', commercial: false, status: 'IN_PROGRESS', driverId: 'driver' }];
+    const matches = (b, where) => b.commercial === (where.AND[0] === office.commercialWhere) && (typeof where.status === 'string' ? b.status === where.status : where.status.in.includes(b.status)) && !where.id?.notIn.includes(b.id);
+    db.driverOfficeRecord = {
+      findMany: async ({ where }) => [...saved.values()].filter(r => r.kind === where.kind && (!where.bookingId.in || where.bookingId.in.includes(r.bookingId))),
+      upsert: async ({ where, create, update }) => { assert.equal(Object.keys(update).length, 0); if (!saved.has(where.recordKey)) saved.set(where.recordKey, create); return saved.get(where.recordKey); },
+    };
+    db.booking.count = async ({ where }) => items.filter(b => matches(b, where)).length;
+    db.booking.findFirst = async ({ where }) => {
+      assert.equal(where.status, 'COMPLETED'); assert.equal(where.OR.length, 2);
+      return items.find(b => b.id === where.id && b.status === where.status) || null;
+    };
+    db.booking.findMany = async ({ where }) => where.driverCompletionReportedAt ? [] : items.filter(b => matches(b, where));
+    try {
+      assert.equal((await call('GET /queue-counts')).body.counts['business-completed'], 1);
+      assert.equal((await call('POST /completed/:id/check', { params: { id: 'business-done' } })).status, 200);
+      let r = await call('GET /queue-counts');
+      assert.equal(r.body.counts['business-completed'], 0); assert.equal(r.body.counts['commercial-completed'], 1);
+      assert.equal(r.body.counts['business-transit'], 1);
+      role = 'DISPATCHER';
+      assert.equal((await call('GET /queue-counts')).body.counts['business-completed'], 0);
+      let queue = await call('GET /queues', { query: { section: 'business-completed' } });
+      assert.equal(queue.body.total, 1); assert.equal(queue.body.bookings.length, 1); assert.equal(queue.body.bookings[0].completionChecked, true);
+      await call('POST /completed/:id/check', { params: { id: 'business-done' } }); assert.equal(saved.size, 1, 'Repeated checks are idempotent');
+      await call('POST /completed/:id/check', { params: { id: 'commercial-done' } });
+      assert.equal((await call('GET /queue-counts')).body.counts['commercial-completed'], 0);
+      items.push({ id: 'new-business-done', commercial: false, status: 'COMPLETED' });
+      assert.equal((await call('GET /queue-counts')).body.counts['business-completed'], 1);
+      queue = await call('GET /queues', { query: { section: 'business-completed' } });
+      assert.equal(queue.body.total, 2); assert.equal(queue.body.bookings[1].completionChecked, false);
+      assert.equal((await call('POST /completed/:id/check', { params: { id: 'business-active' } })).status, 404);
+      assert.equal((await call('POST /completed/:id/check', { params: { id: 'missing' } })).status, 404);
+      assert.equal(saved.size, 2); assert.equal(items[0].status, 'COMPLETED');
+      assert.equal([...saved.values()][0].createdBy, 'admin');
+      role = 'READ_ONLY'; assert.equal((await call('POST /completed/:id/check', { params: { id: 'business-done' } })).status, 403);
+    } finally { db.driverOfficeRecord = original.record; db.booking.count = original.count; db.booking.findFirst = original.findFirst; db.booking.findMany = original.findMany; role = 'SUPER_ADMIN'; }
   });
   await test('Queue counts reject staff without dispatch access', async () => {
     for (const value of ['READ_ONLY', 'ACCOUNTS']) { role = value; assert.equal((await call('GET /queue-counts')).status, 403); }
