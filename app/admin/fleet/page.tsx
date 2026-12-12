@@ -2,7 +2,6 @@
 import {adminFetch} from "@/lib/adminFetch";
 
 import Link from "next/link";
-import FleetOperationalOverview from "@/components/admin/FleetOperationalOverview";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -630,7 +629,6 @@ export default function AdminFleetPage() {
         </div>
       ) : null}
 
-      <FleetOperationalOverview />
 
 
       <section className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
