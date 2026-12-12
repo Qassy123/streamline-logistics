@@ -21,10 +21,6 @@ type NavigationItem = {
 };
 
 const navigationItems: NavigationItem[] = [
-  { label: "Vehicle records & evidence", href: "/admin/vehicle-records" },
-  { label: "Driver hours", href: "/admin/driver-hours" },
-  { label: "Quotes", href: "/admin/quotes" },
-  { label: "Staff & Permissions", href: "/admin/permissions" },
   {
     label: "Add New Customer",
     href: "/admin/customers/new",
@@ -35,6 +31,11 @@ const navigationItems: NavigationItem[] = [
     href: "/admin/customers",
     exact: true,
   },
+  {
+    label: "Trade Accounts",
+    href: "/admin/trade-accounts",
+  },
+  { label: "Quotes", href: "/admin/quotes" },
   {
     label: "Guest Bookings",
     href: "/admin/guest-bookings",
@@ -55,15 +56,16 @@ const navigationItems: NavigationItem[] = [
     label: "Drivers",
     href: "/admin/drivers",
   },
-  { label: "Delivery Proof", href: "/admin/drivers/office/proof", exact: true },
-  {
-    label: "Trade Accounts",
-    href: "/admin/trade-accounts",
-  },
   {
     label: "Tracking",
     href: "/admin/tracking",
   },
+  { label: "Delivery Proof", href: "/admin/drivers/office/proof", exact: true },
+  {
+    label: "Pricing / Tariff",
+    href: "/admin/pricing",
+  },
+  { label: "Commercial Tariffs", href: "/admin/commercial-tariffs" },
   {
     label: "Invoices",
     href: "/admin/invoices",
@@ -72,11 +74,7 @@ const navigationItems: NavigationItem[] = [
     label: "Reports",
     href: "/admin/reports",
   },
-  {
-    label: "Pricing / Tariff",
-    href: "/admin/pricing",
-  },
-  { label: "Commercial Tariffs", href: "/admin/commercial-tariffs" },
+  { label: "Staff & Permissions", href: "/admin/permissions" },
   {
     label: "Company Info",
     href: "/admin/settings",

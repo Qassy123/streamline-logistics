@@ -27,6 +27,7 @@ type Customer = {
   id: string;
   accountNumber?: string | null;
   accountType: AccountType;
+  commercialTariffAssignment?: { tariffId: string } | null;
   accountStatus: AccountStatus;
   companyName?: string | null;
   legalEntity?: string | null;
@@ -51,7 +52,9 @@ function displayName(customer: Customer) {
   );
 }
 
-function displayAccountType(type: AccountType) {
+function displayAccountType(customer: Customer) {
+  if (customer.commercialTariffAssignment) return "Commercial Account";
+  const type = customer.accountType;
   if (type === "TRADE") {
     return "Trade Credit Account";
   }
@@ -307,7 +310,7 @@ export default function ExistingCustomersPage() {
                       </td>
 
                       <td className="px-6 py-5 text-sm font-medium text-slate-700">
-                        {displayAccountType(customer.accountType)}
+                        {displayAccountType(customer)}
                       </td>
 
                       <td className="px-6 py-5">
@@ -359,7 +362,7 @@ export default function ExistingCustomersPage() {
                       </p>
 
                       <p className="mt-1 text-sm text-slate-500">
-                        {displayAccountType(customer.accountType)}
+                        {displayAccountType(customer)}
                       </p>
                     </div>
 

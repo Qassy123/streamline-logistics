@@ -77,7 +77,7 @@ router.post("/profiles", route(async (req, res, admin) => {
       address: [profile.addressLine1, profile.addressLine2, profile.addressLine3, profile.postcode].filter(Boolean).join(", "),
       emergencyContact: [profile.nextOfKin, profile.relationship, profile.nextOfKinPhone].filter(Boolean).join(" - "), officeProfile: jsonValue(profile),
       active, status: active ? "ACTIVE" as const : profile.employmentStatus === "SUSPENDED" ? "SUSPENDED" as const : "INACTIVE" as const,
-      ...(!active ? { portalOnDuty: false, availability: "OFFLINE", vehicleId: null, sessionToken: null } : {}), ...(hash ? { password: hash } : {}) };
+      ...(!active ? { portalOnDuty: false, availability: "OFFLINE", vehicleId: null, sessionToken: null } : {}), ...(hash ? { password: hash, mustChangePassword: true } : {}) };
     const saved = existing ? await tx.driver.update({ where: { id: existing.id }, data }) : await tx.driver.create({ data: { ...data, username, password: hash!, availability: "OFFLINE", portalOnDuty: false } });
     await tx.driverOfficeRecord.updateMany({ where: { id: { in: documents }, driverId: null, createdBy: admin.id }, data: { driverId: saved.id } });
     if (!active || hash && driverId) await tx.driverPortalSession.updateMany({ where: { driverId: saved.id, revokedAt: null }, data: { revokedAt: new Date() } });

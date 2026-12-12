@@ -595,6 +595,7 @@ model Driver {
   availability String       @default("AVAILABLE")
   status       DriverStatus @default(ACTIVE)
   sessionToken String?
+  mustChangePassword Boolean @default(false)
   lastLoginAt  DateTime?
   vehicleId    String?
 

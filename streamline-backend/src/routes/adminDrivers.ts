@@ -383,7 +383,7 @@ router.post("/", route(async (req, res) => {
   const driver = await prisma.$transaction(async tx => {
     await fleetMutation(tx, res.locals.fleetActor, text(req.body?.reason) || "Manual Drivers operation");
     if (vehicleId) { await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`; await availableVan(tx, vehicleId); }
-    const created = await tx.driver.create({ data: { name, username, email, password: hash, phone: text(req.body?.phone, 100) || null,
+    const created = await tx.driver.create({ data: { name, username, email, password: hash, mustChangePassword: true, phone: text(req.body?.phone, 100) || null,
       active, status: active ? DriverStatus.ACTIVE : DriverStatus.INACTIVE, availability: active ? availability : "OFFLINE",
       portalOnDuty: active && availability !== "OFFLINE", vehicleId,
       licenceNumber: text(req.body?.licenceNumber, 100) || null, licenceType: text(req.body?.licenceType, 100) || null,
@@ -421,7 +421,7 @@ router.patch("/:id", route(async (req, res) => {
   if (body.licenceExpiryDate !== undefined) data.licenceExpiryDate = date(body.licenceExpiryDate, "licence expiry");
   if (body.active !== undefined && typeof body.active !== "boolean") throw new DriverPortalError(400, "Invalid driver account state.");
   if (body.status !== undefined && !Object.values(DriverStatus).includes(body.status)) throw new DriverPortalError(400, "Invalid driver status.");
-  if (body.password) { data.password = await bcrypt.hash(password(body.password), 12); data.sessionToken = null; }
+  if (body.password) { data.mustChangePassword = true; data.password = await bcrypt.hash(password(body.password), 12); data.sessionToken = null; }
   const updated = await prisma.$transaction(async tx => {
     await fleetMutation(tx, res.locals.fleetActor, text(req.body?.reason) || "Manual Drivers operation");
     await tx.$queryRaw`SELECT "id" FROM "Driver" WHERE "id" = ${driverId} FOR UPDATE`;

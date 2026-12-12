@@ -2,12 +2,10 @@ import Link from "next/link";
 import {
   ArrowRight,
   BarChart3,
-  BellRing,
   Building2,
   CalendarDays,
   CircleDollarSign,
   ClipboardList,
-  FileClock,
   FileText,
   PackageSearch,
   ReceiptText,
@@ -52,124 +50,123 @@ const primaryActions = [
 
 const modules = [
   {
-    title: "Customer Accounts",
-    description:
-      "Search, filter, open and manage private, business and trade customer records.",
+    title: "Add New Customer",
+    description: "Create a private, business, trade or commercial customer account.",
+    href: "/admin/customers/new",
+    icon: UserPlus,
+    group: "Customers",
+  },
+  {
+    title: "Existing Customers",
+    description: "Search, filter, open and manage private, business and trade customer records.",
     href: "/admin/customers",
     icon: Users,
     group: "Customers",
   },
   {
     title: "Trade Accounts",
-    description:
-      "Review applications, approve terms, manage credit limits and suspend accounts.",
+    description: "Review applications, approve terms, manage credit limits and suspend accounts.",
     href: "/admin/trade-accounts",
     icon: Building2,
     group: "Customers",
   },
   {
-    title: "Quote Management",
-    description:
-      "Create, send, edit, accept, expire and convert customer quotes into bookings.",
+    title: "Quotes",
+    description: "Create, send, edit, accept, expire and convert customer quotes into bookings.",
     href: "/admin/quotes",
     icon: ReceiptText,
-    group: "Operations",
+    group: "Bookings",
   },
   {
-    title: "Planning Board",
-    description:
-      "Plan work, calculate journey time, assign vehicles and dispatch drivers.",
+    title: "Guest Bookings",
+    description: "Review and manage bookings placed without a customer account.",
+    href: "/admin/guest-bookings",
+    icon: PackageSearch,
+    group: "Bookings",
+  },
+  {
+    title: "Existing Bookings",
+    description: "View the booking calendar and review bookings by date, vehicle, driver and status.",
+    href: "/admin/bookings",
+    icon: CalendarDays,
+    group: "Bookings",
+  },
+  {
+    title: "Planning / Create Booking",
+    description: "Plan work, calculate journey time, assign vehicles and dispatch drivers.",
     href: "/admin/planning-board",
     icon: ClipboardList,
-    group: "Operations",
+    group: "Bookings",
   },
   {
-    title: "Fleet Management",
-    description:
-      "Maintain every vehicle, registration, compliance date and operational status.",
+    title: "Fleet",
+    description: "Maintain every vehicle, registration, compliance date and operational status.",
     href: "/admin/fleet",
     icon: Truck,
-    group: "Operations",
+    group: "Fleet & drivers",
   },
   {
-    title: "Driver Management",
-    description:
-      "Create drivers, control availability, assign vehicles and review active jobs.",
+    title: "Drivers",
+    description: "Create drivers, control availability, assign vehicles and review active jobs.",
     href: "/admin/drivers",
     icon: Users,
-    group: "Operations",
+    group: "Fleet & drivers",
   },
   {
     title: "Tracking",
-    description:
-      "Find a vehicle by registration and review its live or latest assigned job status.",
+    description: "Find a vehicle by registration and review its live or latest assigned job status.",
     href: "/admin/tracking",
     icon: PackageSearch,
-    group: "Operations",
+    group: "Fleet & drivers",
   },
   {
-    title: "Invoices",
-    description:
-      "Review issued, paid, unpaid and overdue invoices linked to customer bookings.",
-    href: "/admin/invoices",
+    title: "Delivery Proof",
+    description: "View collection and delivery photos, recipient names and signatures by booking and drop.",
+    href: "/admin/drivers/office/proof",
     icon: FileText,
-    group: "Finance",
+    group: "Fleet & drivers",
   },
   {
-    title: "Pricing / Tariffs",
-    description:
-      "Control base fares, mileage bands, surcharges, discounts and VAT treatment.",
+    title: "Pricing / Tariff",
+    description: "Control base fares, mileage bands, surcharges, discounts and VAT treatment.",
     href: "/admin/pricing",
     icon: CircleDollarSign,
     group: "Finance",
   },
   {
+    title: "Commercial Tariffs",
+    description: "Set commercial shift fares, included mileage, overtime and night-hour premiums.",
+    href: "/admin/commercial-tariffs",
+    icon: CircleDollarSign,
+    group: "Finance",
+  },
+  {
+    title: "Invoices",
+    description: "Review issued, paid, unpaid and overdue invoices linked to customer bookings.",
+    href: "/admin/invoices",
+    icon: FileText,
+    group: "Finance",
+  },
+  {
     title: "Reports",
-    description:
-      "Review booking volume, turnover, vehicle usage and customer revenue trends.",
+    description: "Review booking volume, turnover, vehicle usage and customer revenue trends.",
     href: "/admin/reports",
     icon: BarChart3,
     group: "Finance",
   },
   {
-    title: "Notifications",
-    description:
-      "Review customer and operational email activity, including failed delivery logs.",
-    href: "/admin/notifications",
-    icon: BellRing,
-    group: "Governance",
-  },
-  {
-    title: "Documents",
-    description:
-      "Manage customer, driver, vehicle, insurance, MOT and proof-of-delivery files.",
-    href: "/admin/reports/documents",
-    icon: FileText,
-    group: "Governance",
-  },
-  {
-    title: "Audit Log",
-    description:
-      "Trace who changed each record, what changed, when it changed and why.",
-    href: "/admin/reports/audit-history",
-    icon: FileClock,
-    group: "Governance",
-  },
-  {
-    title: "Permissions",
-    description:
-      "Control access for super admins, office managers, dispatchers and accounts staff.",
+    title: "Staff & Permissions",
+    description: "Control access for super admins, office managers, dispatchers and accounts staff.",
     href: "/admin/permissions",
     icon: ShieldCheck,
-    group: "Governance",
+    group: "Administration",
   },
   {
-    title: "Company Settings",
-    description:
-      "Maintain company, VAT, bank, invoice numbering and document template details.",
+    title: "Company Info",
+    description: "Maintain company, VAT, bank, invoice numbering and document template details.",
     href: "/admin/settings",
     icon: Settings,
-    group: "Governance",
+    group: "Administration",
   },
 ];
 

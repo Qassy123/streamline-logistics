@@ -11,10 +11,9 @@ import adminCommercialContractRoutes from "./routes/adminCommercialContracts";
 import { processAdminSms,smsConfiguration } from "./lib/adminSms";
 import accountRecoveryRoutes from "./routes/accountRecovery";
 import { processTradeDecisionEmails } from "./lib/tradeDecisionEmail";
-import { driverVehicleRecords, adminVehicleRecords } from "./routes/vehicleRecords";
+import { driverVehicleRecords } from "./routes/vehicleRecords";
 import { evidenceLinks } from "./lib/operationalEvidence";
 import driverShiftRoutes from "./routes/driverShifts";
-import adminHoursRoutes from "./routes/adminDriverHours";
 import staffAuthRoutes from "./routes/adminAuth";
 import express from "express";
 import cors from "cors";
@@ -67,11 +66,10 @@ app.use(express.json());
 app.use(attachCentralAdmin);
 // Private evidence is signed only on authenticated operational route responses.
 // Public customer routes never receive private evidence links.
-app.use(["/api/driver", "/api/admin/drivers", "/api/admin/fleet-operations", "/api/admin/vehicle-records", "/api/admin/customers", "/api/admin/planning", "/api/bookings/admin", "/api/bookings/me", "/api/tracking/customer"], (_req, res, next) => {
+app.use(["/api/driver", "/api/admin/drivers", "/api/admin/fleet-operations", "/api/admin/customers", "/api/admin/planning", "/api/bookings/admin", "/api/bookings/me", "/api/tracking/customer"], (_req, res, next) => {
   const json = res.json.bind(res); res.json = body => json(evidenceLinks(body)); next();
 });
 app.use("/api/driver/handovers", driverVehicleRecords);
-app.use("/api/admin/vehicle-records", adminVehicleRecords);
 
 /* ---------------------------------
    Customer Routes
@@ -95,7 +93,6 @@ app.use("/api/invoices", invoiceRoutes);
 
 app.use("/api/driver/shifts", driverShiftRoutes);
 app.use("/api/admin/fleet-operations", fleetOperationsRoutes);
-app.use("/api/admin/driver-hours", adminHoursRoutes);
 app.use("/api/recovery", accountRecoveryRoutes);
 app.use("/api/admin/auth", staffAuthRoutes);
 app.use("/api/driver/auth", driverAuthRoutes);

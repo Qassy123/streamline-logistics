@@ -18,8 +18,6 @@ const pages = {
   drivers: "Drivers and dispatch",
   fleet: "Fleet and vehicle availability",
   tracking: "Tracking",
-  "vehicle-records": "Vehicle checks, handovers and delivery evidence",
-  "driver-hours": "Driver hours, attendance and timesheets",
   reports: "Reports, documents and audit history",
   pricing: "Standard pricing, mileage, additional charges and discounts",
   settings: "Company settings",
@@ -137,10 +135,6 @@ async function readContext(
     const data = await read("/api/admin/fleet-operations/vehicles");
     return { source: source(), data: pick(object(data.summary), ["total", "available", "assigned", "onDelivery", "maintenance", "defects"]) };
   }
-  if (section === "driver-hours") {
-    const data = await read("/api/admin/driver-hours/overview");
-    return { source: source(), data: { activeShiftCount: rows(data.active).length, onBreak: data.onBreak } };
-  }
   if (section === "drivers") {
     const data = await read("/api/admin/drivers");
     const drivers = rows(data.drivers);
@@ -153,10 +147,6 @@ async function readContext(
       overview: pick(object(data.overview), ["revenue", "paidInvoiceTotal", "outstandingInvoiceTotal", "overdueInvoiceTotal",
         "bookings", "quotes", "convertedQuotes", "newCustomers", "activeDrivers", "activeVehicles"]),
     } };
-  }
-  if (section === "vehicle-records") {
-    const data = await read("/api/admin/vehicle-records/evidence");
-    return { source: source(), data: { evidenceRecords: data.total } };
   }
   if (section === "permissions") {
     const data = await read("/api/admin/permissions?pageSize=1");

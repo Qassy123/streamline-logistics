@@ -7,10 +7,11 @@ import { CalendarDays, ClipboardList, Loader2, MoreHorizontal, Phone, Truck, Men
 
 import { pausePhoneTracking } from "@/lib/driverPhoneTracking";
 import workspaceStyles from "./DriverWorkspace.module.css";
+import DriverPasswordSetup from "./DriverPasswordSetup";
 
 export const DRIVER_API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || "https://streamline-logistics-production.up.railway.app";
 export type PortalVehicle = { id: string; name: string; registration: string | null; vehicleType: string };
-export type PortalDriver = { id: string; name: string; username: string; email: string; phone: string | null; active: boolean; availability: string; onDuty: boolean; vehicle: PortalVehicle | null; vehicleId?: string | null };
+export type PortalDriver = { id: string; name: string; username: string; email: string; phone: string | null; active: boolean; availability: string; onDuty: boolean; mustChangePassword?: boolean; vehicle: PortalVehicle | null; vehicleId?: string | null };
 export class DriverRequestError extends Error {
   constructor(message: string, public status: number) { super(message); this.name = "DriverRequestError"; }
 }
@@ -111,6 +112,7 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
   const mounted = useRef(false);
   const tokenRef = useRef("");
   const driverIdRef = useRef("");
+  const passwordRequired = useRef(true);
   const sessionFlight = useRef<Promise<void> | null>(null);
   const notificationFlight = useRef<Promise<void> | null>(null);
   const pending = useRef(new Set<AbortController>());
@@ -167,6 +169,8 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
         if (!mounted.current || cycle !== lifecycle.current) return;
         if (!data.driver?.id || !data.driver.active) { invalidate(); return; }
         driverIdRef.current = data.driver.id;
+        passwordRequired.current = data.driver.mustChangePassword === true;
+        if (passwordRequired.current) pausePhoneTracking(data.driver.id, "Set your personal password before using the driver portal.");
         if (!data.driver.onDuty) pausePhoneTracking(data.driver.id, "Your shift is off duty. Phone collection stopped on this device.");
         setDriver(data.driver); setSessionStale(false); setError("");
         try {
@@ -185,6 +189,7 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
   }, [invalidate, request]);
 
   const refreshNotifications = useCallback((): Promise<void> => {
+    if (passwordRequired.current) return Promise.resolve();
     if (notificationFlight.current) return notificationFlight.current;
     const cycle = lifecycle.current;
     const operation = (async () => {
@@ -237,9 +242,14 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
 
   if (!driver) return <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50 p-6 text-center"><div className="max-w-sm"><Truck size={32} className="mx-auto text-[#006CFF]" /><h1 className="mt-4 text-xl font-bold text-[#071D49]">Streamline driver portal</h1>{checking ? <p role="status" className="mt-4 flex items-center justify-center gap-2 text-sm text-slate-600"><Loader2 size={18} className="animate-spin" />Checking your session…</p> : <><p role="alert" className="mt-3 text-sm leading-6 text-slate-600">{error || "Connect to the internet to check your driver session."}</p><button onClick={() => void refreshSession()} className="mt-4 min-h-12 rounded-xl bg-[#006CFF] px-5 py-3 font-semibold text-white">Retry connection</button><Link href="/driver/login" className="mt-3 block py-3 text-sm font-semibold text-blue-700">Return to sign in</Link><a href="tel:07301827224" className="mt-2 block py-3 text-sm font-semibold text-slate-600">Call dispatch · 07301827224</a></>}</div></div>;
 
+  if (driver.mustChangePassword) return <DriverPasswordSetup name={driver.name} onSignOut={() => signOut()} onSave={async (currentPassword, password) => {
+    await request("/api/driver/auth/password", { method: "PATCH", body: JSON.stringify({ currentPassword, password }) });
+    invalidate();
+  }} />;
+
   return <DriverContext.Provider value={{ driver, online, sessionStale, unreadNotifications, request, refreshSession, refreshNotifications, signOut }}>
     <div className="min-h-[100dvh] bg-slate-50 text-slate-950">
-      <header className="sticky top-0 z-40 bg-[#071D49] text-white shadow-sm"><div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4"><div className="flex min-w-0 items-center gap-3"><img src="/images/logos/header-logo.png" alt="Streamline Logistics" className="h-10 w-28 shrink-0 object-cover" /><div className="min-w-0"><p className="truncate font-bold">{driver.name}</p><p className="text-xs text-blue-100">{driver.onDuty ? "On duty" : "Off duty"}{driver.vehicle ? ` · ${driver.vehicle.registration || driver.vehicle.name}` : " · No van assigned"}</p></div></div><a href="tel:07301827224" aria-label="Call dispatch on 07301827224" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 px-3 hover:bg-white/10"><Phone size={19} /></a></div><div className="hidden md:block"><PortalNavigation pathname={pathname} unread={unreadNotifications} /></div></header>
+      <header className="sticky top-0 z-40 bg-[#071D49] text-white shadow-sm"><div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-4"><div className="flex min-w-0 items-center gap-3"><img src="/images/logos/header-logo.png" alt="Streamline Logistics" className="h-14 w-40 shrink-0 object-cover sm:h-16 sm:w-48" /><div className="min-w-0"><p className="truncate font-bold">{driver.name}</p><p className="text-xs text-blue-100">{driver.onDuty ? "On duty" : "Off duty"}{driver.vehicle ? ` · ${driver.vehicle.registration || driver.vehicle.name}` : " · No van assigned"}</p></div></div><a href="tel:07301827224" aria-label="Call dispatch on 07301827224" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 px-3 hover:bg-white/10"><Phone size={19} /></a></div><div className="hidden md:block"><PortalNavigation pathname={pathname} unread={unreadNotifications} /></div></header>
       {!online || sessionStale ? <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900">{!online ? "Offline. Reconnect before saving progress; keep any unsubmitted form open." : "Connection needs checking. Refresh before retrying an update."}{online ? <button className="ml-2 font-bold underline" onClick={() => void refreshSession()}>Retry</button> : null}</div> : null}
       <main id="driver-content" className={`${workspaceStyles.content} mx-auto max-w-3xl px-4 py-5 pb-[calc(100px+env(safe-area-inset-bottom))] sm:px-6 md:pb-8`}>{children}</main>
       <Navigation pathname={pathname} unread={unreadNotifications} />

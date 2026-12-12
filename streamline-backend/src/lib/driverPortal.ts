@@ -96,7 +96,7 @@ export function sessionHash(token: string) {
 }
 
 // Existing sessions receive a bounded transition period; new login creates expiring sessions.
-export async function authenticateDriver(header: string | undefined) {
+export async function authenticateDriver(header: string | undefined, allowPasswordChange = false) {
   if (!header?.startsWith("Bearer ")) return null;
   const token = header.slice(7).trim();
   if (!/^[a-f0-9]{64}$/i.test(token)) return null;
@@ -106,12 +106,12 @@ export async function authenticateDriver(header: string | undefined) {
   });
   if (session) {
     if (session.revokedAt || session.expiresAt <= new Date() || !session.driver.active || session.driver.status !== "ACTIVE") return null;
-    return session.driver;
+    return session.driver.mustChangePassword && !allowPasswordChange ? null : session.driver;
   }
   const driver = await prisma.driver.findFirst({
     where: { sessionToken: token, active: true, status: "ACTIVE" }, include: { vehicle: true },
   });
-  if (!driver) return null;
+  if (!driver || driver.mustChangePassword && !allowPasswordChange) return null;
   await prisma.driverPortalSession.upsert({
     where: { tokenHash }, update: {},
     create: { driverId: driver.id, tokenHash, expiresAt: new Date(Date.now() + 24 * 60 * 60_000) },
@@ -121,13 +121,13 @@ export async function authenticateDriver(header: string | undefined) {
 
 export function safeDriver(driver: {
   id: string; name: string; username: string; email: string; phone: string | null;
-  active: boolean; availability: string; portalOnDuty: boolean;
+  active: boolean; availability: string; portalOnDuty: boolean; mustChangePassword?: boolean;
   vehicle: { id: string; name: string; registration: string | null; vehicleType: string } | null;
 }) {
   return {
     id: driver.id, name: driver.name, username: driver.username, email: driver.email,
     phone: driver.phone, active: driver.active, availability: driver.availability,
-    onDuty: driver.portalOnDuty,
+    onDuty: driver.portalOnDuty, mustChangePassword: driver.mustChangePassword === true,
     vehicle: driver.vehicle ? {
       id: driver.vehicle.id, name: driver.vehicle.name,
       registration: driver.vehicle.registration, vehicleType: driver.vehicle.vehicleType,

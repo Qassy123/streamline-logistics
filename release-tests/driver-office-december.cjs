@@ -1,7 +1,7 @@
 // December workflow checks use isolated persistence and providers. No production records or messages.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.env.FLEET_RELEASE_ROOT || process.cwd();
-const dep = n => require(require.resolve(n, { paths: [root, path.join(root, 'streamline-backend')] }));
+const dep = n => require(require.resolve(n, { paths: n === '@prisma/client' ? [path.join(root, 'streamline-backend')] : [root, path.join(root, 'streamline-backend')] }));
 const ts = dep('typescript'), prismaTypes = dep('@prisma/client');
 function loader(mocks) {
   const cache = new Map();

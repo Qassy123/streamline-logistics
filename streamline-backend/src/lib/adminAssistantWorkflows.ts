@@ -52,17 +52,6 @@ const workflows: readonly Workflow[] = [
     ],
   },
   {
-    id: "approve-timesheet", title: "Review, approve and lock a driver timesheet", section: "driver-hours",
-    href: "/admin/driver-hours", method: "POST", route: "/api/admin/driver-hours/example/review",
-    roles: ["SUPER_ADMIN", "OFFICE_MANAGER", "ACCOUNTS"],
-    steps: [
-      "Open Driver Hours, choose the driver and date range, then open Timesheets.",
-      "Review attendance, recorded work, breaks, payable time, overtime and calculated gross. Resolve displayed warnings before approving.",
-      "Enter a review reason of at least five characters. Choose Approve & lock payroll and confirm, or Reject for correction if the period needs changes.",
-      "Once approved, use Download approved CSV if you need the locked payroll snapshot. Approval does not make a bank payment.",
-    ],
-  },
-  {
     id: "contract-weekly-mileage", title: "Review commercial contract weekly mileage and shift charges", section: "commercial-tariffs",
     href: "/admin/customers", method: "PATCH", route: "/api/admin/commercial-contracts/example/example/weekly-review",
     steps: [
@@ -70,15 +59,6 @@ const workflows: readonly Workflow[] = [
       "Use Needs billing review for shifts that need a charge decision. Confirm or waive charges for cancelled or unused shifts after checking the circumstances.",
       "Where weekly mileage is enabled, choose Review week. Check estimated, included and actual miles and enter the actual mileage for the week.",
       "Check any excess mileage and its charge, then choose Save weekly mileage. Weekly mileage goes on the invoice for the month the week ends in, while shift fares stay with their service dates.",
-    ],
-  },
-  {
-    id: "download-delivery-evidence", title: "Find proof of delivery and download an evidence pack", section: "vehicle-records",
-    href: "/admin/vehicle-records", method: "GET", route: "/api/admin/vehicle-records/evidence",
-    steps: [
-      "Open Vehicle Records and select the Evidence view. Find the booking by its reference.",
-      "Choose View collection, delivery & signatures to inspect the saved stop records, photos, signatures and any exceptions.",
-      "Choose Download PDF evidence pack to keep a copy of the available evidence.",
     ],
   },
 ];

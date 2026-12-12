@@ -54,8 +54,8 @@ function bearer(req: express.Request) {
   return token;
 }
 
-async function signedIn(req: express.Request) {
-  const driver = await authenticateDriver(req.headers.authorization);
+async function signedIn(req: express.Request, allowPasswordChange = false) {
+  const driver = await authenticateDriver(req.headers.authorization, allowPasswordChange);
   if (!driver) throw new DriverPortalError(401, "Your session has expired. Please sign in again.");
   return driver;
 }
@@ -106,7 +106,7 @@ router.post("/login", route(async (req, res) => {
 }));
 
 router.get("/me", route(async (req, res) => {
-  const driver = await signedIn(req);
+  const driver = await signedIn(req, true);
   const tokenHash = sessionHash(bearer(req));
   const session = await prisma.driverPortalSession.findUnique({ where: { tokenHash } });
   res.json({ driver: { ...safeDriver(driver), vehicleId: driver.vehicleId }, expiresAt: session?.expiresAt || null, serverTime: new Date() });
@@ -173,7 +173,7 @@ router.post("/reset-password", route(async (req, res) => {
     if (!currentReset || currentReset.revokedAt || currentReset.expiresAt <= new Date() || !driver?.active || driver.status !== "ACTIVE") {
       throw new DriverPortalError(400, "This reset link is invalid or expired.");
     }
-    await tx.driver.update({ where: { id: driver.id }, data: { password: passwordHash, sessionToken: null } });
+    await tx.driver.update({ where: { id: driver.id }, data: { password: passwordHash, mustChangePassword: false, sessionToken: null } });
     await tx.driverPortalSession.updateMany({ where: { driverId: driver.id, revokedAt: null }, data: { revokedAt: new Date() } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   res.json({ message: "Password updated. Sign in with your new password." });
@@ -194,18 +194,22 @@ router.post("/forgot-username", route(async (req, res) => {
 }));
 
 router.patch("/password", route(async (req, res) => {
-  const driver = await signedIn(req);
+  const driver = await signedIn(req, true);
   limit(req, "change-password", 10, driver.id);
   const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
   if (!currentPassword || currentPassword.length > 1024 || !await bcrypt.compare(currentPassword, driver.password)) {
     throw new DriverPortalError(400, "Your current password is incorrect.");
   }
-  const passwordHash = await bcrypt.hash(newPassword(req.body?.password), 12);
+  const nextPassword = newPassword(req.body?.password);
+  if (driver.mustChangePassword && await bcrypt.compare(nextPassword, driver.password)) {
+    throw new DriverPortalError(400, "Choose a different password from the temporary password supplied by the office.");
+  }
+  const passwordHash = await bcrypt.hash(nextPassword, 12);
   await prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Driver" WHERE "id" = ${driver.id} FOR UPDATE`;
     const current = await tx.driver.findUnique({ where: { id: driver.id } });
     if (!current?.active || current.status !== "ACTIVE" || current.password !== driver.password) throw new DriverPortalError(409, "Your account changed. Please sign in again.");
-    await tx.driver.update({ where: { id: driver.id }, data: { password: passwordHash, sessionToken: null } });
+    await tx.driver.update({ where: { id: driver.id }, data: { password: passwordHash, mustChangePassword: false, sessionToken: null } });
     await tx.driverPortalSession.updateMany({ where: { driverId: driver.id, revokedAt: null }, data: { revokedAt: new Date() } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   res.json({ message: "Password updated. Please sign in again.", requiresSignIn: true });

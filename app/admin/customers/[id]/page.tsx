@@ -42,6 +42,7 @@ type AccountStatus = "ACTIVE" | "SUSPENDED" | "INACTIVE";
 
 type Invoice = {
   invoiceType?: string;
+  commercialPeriod?: string | null;
   consolidatedMonth?: string;
   billingAccountType?: string | null;
   id: string;
@@ -329,6 +330,9 @@ export default function CustomerAccountPage() {
   const [invitationResult,setInvitationResult]=useState("");
   useEffect(()=>{const status=new URLSearchParams(window.location.search).get("passwordInvitation");if(status)setInvitationResult(status==="sent"?"Password setup link emailed to the customer.":"Customer created, but the password setup email was not sent. Use Send password setup link to retry.");},[]);
   const [customer, setCustomer] = useState<Customer | null>(null);
+  const [invoiceRefreshVersion, setInvoiceRefreshVersion] = useState(0);
+  const [openCommercialInvoice, setOpenCommercialInvoice] = useState<{ id: string; sequence: number }>();
+  const openCommercial = (id: string) => setOpenCommercialInvoice(value => ({ id, sequence: (value?.sequence || 0) + 1 }));
   const [form, setForm] = useState<EditForm | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -406,6 +410,7 @@ export default function CustomerAccountPage() {
         }
 
         setCustomer(payload.customer);
+        setInvoiceRefreshVersion(value => value + 1);
         setForm(toEditForm(payload.customer));
       } catch (requestError) {
         setError(
@@ -867,7 +872,8 @@ export default function CustomerAccountPage() {
 
 
       {customer.commercialTariffAssignment && admin.sections.includes("commercial-tariffs") && (
-        <div className="mt-5"><CommercialShiftAllocation key={customer.id} customerId={customer.id} mode="invoices" canWrite={admin.role !== "READ_ONLY"} /></div>
+        <div className="mt-5"><CommercialShiftAllocation key={customer.id} customerId={customer.id} mode="invoices" canWrite={admin.role !== "READ_ONLY"}
+          refreshVersion={invoiceRefreshVersion} openInvoice={openCommercialInvoice} onChanged={() => loadCustomer(true)} /></div>
       )}
       <CustomerCompletedJobs key={customer.id} customerId={customer.id} apiBase={API_BASE} />
 
@@ -1465,11 +1471,16 @@ export default function CustomerAccountPage() {
             issued={finalisedIssuedInvoices}
             paid={paidClearedInvoices}
             onPayment={() => loadCustomer(true)}
+            onOpenCommercial={admin.sections.includes("commercial-tariffs") ? openCommercial : undefined}
             onUnfinalise={async (invoice) => {
-              const response = await adminFetch(`${API_BASE}/api/invoices/admin/${invoice.id}/unfinalise`, { method: "POST" });
+              const path = invoice.commercialPeriod
+                ? `${API_BASE}/api/admin/commercial-allocations/${encodeURIComponent(customer.id)}/invoices/${encodeURIComponent(invoice.id)}/unfinalise`
+                : `${API_BASE}/api/invoices/admin/${invoice.id}/unfinalise`;
+              const response = await adminFetch(path, { method: "POST" });
               const payload = await response.json();
               if (!response.ok) { setError(payload.error || "Unable to unfinalise invoice."); return; }
-              window.location.reload();
+              if (invoice.commercialPeriod) await loadCustomer(true);
+              else window.location.reload();
             }}
           />
         </div>
@@ -1523,13 +1534,14 @@ function monthLabel(value: string) {
 }
 
 function CustomerInvoiceBoxes({
-  customer, pending, issued, paid, onPayment, onUnfinalise,
+  customer, pending, issued, paid, onPayment, onUnfinalise, onOpenCommercial,
 }: {
   customer: Customer;
   pending: Invoice[];
   issued: Invoice[];
   paid: Invoice[];
   onPayment: () => Promise<void>;
+  onOpenCommercial?: (id: string) => void;
   onUnfinalise: (invoice: Invoice) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
@@ -1621,13 +1633,13 @@ function CustomerInvoiceBoxes({
       )}
       {(customer.accountType !== "BUSINESS" || pendingRows.length > 0 || issuedRows.length > 0) && <>
         <InvoiceSection title="Pending Invoices" invoices={pendingRows} customerId={customer.id}
-          emptyMessage="No pending invoices." onOpenSummary={setSelectedId} />
+          emptyMessage="No pending invoices." onOpenSummary={setSelectedId} onOpenCommercial={onOpenCommercial} />
         <InvoiceSection title="Finalised & Issued Invoices" collapsible invoices={issuedRows} customerId={customer.id}
-          emptyMessage="No finalised or issued invoices." onOpenSummary={setSelectedId} onUnfinalise={onUnfinalise} />
+          emptyMessage="No finalised or issued invoices." onOpenSummary={setSelectedId} onOpenCommercial={onOpenCommercial} onUnfinalise={onUnfinalise} />
       </>}
       <InvoiceSection title={customer.accountType === "BUSINESS" ? "Paid Invoices" : "Paid/Cleared Invoices"}
         collapsible invoices={paidRows} customerId={customer.id} emptyMessage="No paid or cleared invoices."
-        onOpenSummary={setSelectedId} />
+        onOpenSummary={setSelectedId} onOpenCommercial={onOpenCommercial} />
       {selected && (
         <MonthlySummaryPreview
           key={selected.id}
@@ -1779,8 +1791,10 @@ function InvoiceSection({
   emptyMessage,
   onUnfinalise,
   onOpenSummary,
+  onOpenCommercial,
 }: {
   onOpenSummary: (id: string) => void;
+  onOpenCommercial?: (id: string) => void;
   onUnfinalise?: (invoice: Invoice) => Promise<void>;
   collapsible?: boolean;
   title: string;
@@ -1854,7 +1868,9 @@ function InvoiceSection({
             </>;
             return (
               <div key={invoice.id}>
-                {invoice.consolidatedMonth ? (
+                {invoice.commercialPeriod && onOpenCommercial ? (
+                  <button type="button" className={cardClass} onClick={() => onOpenCommercial(invoice.id)}>{contents}</button>
+                ) : invoice.consolidatedMonth ? (
                   <button type="button" className={cardClass} onClick={() => onOpenSummary(invoice.id)}>{contents}</button>
                 ) : (
                   <Link href={`/admin/invoices?invoice=${encodeURIComponent(invoice.invoiceNumber)}`} className={cardClass}>{contents}</Link>

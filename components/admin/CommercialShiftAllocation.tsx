@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { adminFetch } from "@/lib/adminFetch";
 
 type Shift = {
@@ -101,8 +101,9 @@ function Lookup({ endpoint, kind, label, value, onChange }: {
   </Field>;
 }
 
-export default function CommercialShiftAllocation({ customerId, bookingId, mode, canWrite = true, onCancelled }: {
+export default function CommercialShiftAllocation({ customerId, bookingId, mode, canWrite = true, onCancelled, onChanged, refreshVersion = 0, openInvoice }: {
   customerId: string; bookingId?: string; mode: Mode; canWrite?: boolean; onCancelled?: () => void | Promise<void>;
+  onChanged?: () => void | Promise<void>; refreshVersion?: number; openInvoice?: { id: string; sequence: number };
 }) {
   const endpoint = `/api/admin/commercial-allocations/${encodeURIComponent(customerId)}`;
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -122,9 +123,9 @@ export default function CommercialShiftAllocation({ customerId, bookingId, mode,
       .then(data => { if (!controller.signal.aborted) setOverview(data); })
       .catch(error => { if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
-  }, [endpoint]);
+  }, [endpoint, refreshVersion]);
 
-  async function refresh() { setOverview(await request<Overview>(endpoint)); }
+  async function refresh() { setOverview(await request<Overview>(endpoint)); await onChanged?.(); }
   async function run(operation: () => Promise<void>) {
     setBusy(true); setError(""); setMessage("");
     try { await operation(); }
@@ -213,7 +214,7 @@ export default function CommercialShiftAllocation({ customerId, bookingId, mode,
       {mode === "allocate" && canWrite && overview.tariff && <button type="button" className={button} disabled={busy} onClick={newShift}>Add Shift</button>}
     </>}
     {overview && mode === "shift" && !shift && <p>This shift is no longer on the bookings grid.</p>}
-    {overview && mode === "invoices" && <CommercialInvoiceGroups overview={overview} endpoint={endpoint}
+    {overview && mode === "invoices" && <CommercialInvoiceGroups overview={overview} endpoint={endpoint} openInvoice={openInvoice}
       canWrite={canWrite} busy={busy} run={run} refresh={refresh} />}
   </section>;
 }
@@ -318,12 +319,23 @@ function CompletionForm({ endpoint, shift, overview, busy, onSubmit }: {
   </form>;
 }
 
-function CommercialInvoiceGroups({ overview, endpoint, canWrite, busy, run, refresh }: {
+function CommercialInvoiceGroups({ overview, endpoint, canWrite, busy, run, refresh, openInvoice }: {
+  openInvoice?: { id: string; sequence: number };
   overview: Overview; endpoint: string; canWrite: boolean; busy: boolean;
   run: (operation: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>;
 }) {
   const [month, setMonth] = useState(() => today().slice(0, 7));
   const [selectedId, setSelectedId] = useState("");
+  const invoiceArticle = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!openInvoice) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => { if (!cancelled) setSelectedId(openInvoice.id); });
+    return () => { cancelled = true; };
+  }, [openInvoice]);
+  useEffect(() => {
+    if (openInvoice?.id === selectedId) invoiceArticle.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [openInvoice, selectedId]);
   const pending = overview.invoices.filter(row => row.status === "DRAFT");
   const weeks = [...new Set(pending.filter(row => row.commercialPeriod.length === 10).map(row => row.commercialPeriod))].sort().reverse();
   const optional = pending.filter(row => row.invoiceType === "SINGLE" && !row.commercialGroupId);
@@ -366,7 +378,7 @@ function CommercialInvoiceGroups({ overview, endpoint, canWrite, busy, run, refr
       <div className="mt-3 grid gap-2">{issued.map(rowButton)}</div></details>
     <details className="rounded-xl border p-4"><summary className="cursor-pointer font-bold">Paid Invoices ({paid.length})</summary>
       <div className="mt-3 grid gap-2">{paid.map(rowButton)}</div></details>
-    {invoice && <article className="space-y-3 rounded-xl border bg-slate-50 p-4">
+    {invoice && <article ref={invoiceArticle} tabIndex={-1} className="space-y-3 rounded-xl border bg-slate-50 p-4">
       <h3 className="font-bold">Invoice {invoice.invoiceNumber} · {status(invoice)}</h3>
       {group && <p>Included in <button className="font-semibold underline" onClick={() => setSelectedId(group.id)}>consolidated invoice {group.invoiceNumber}</button>.</p>}
       {groupMembers.length > 0 && <div className="grid gap-2">{groupMembers.map(rowButton)}</div>}
