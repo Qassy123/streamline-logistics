@@ -121,6 +121,7 @@ type CustomerPayload = {
 };
 
 type EditForm = {
+  commercialAccount: boolean;
   commercialTariffId: string;
   accountType: AccountType;
   accountStatus: AccountStatus;
@@ -250,6 +251,7 @@ function customerDisplayName(customer: Customer) {
 
 function toEditForm(customer: Customer): EditForm {
   return {
+    commercialAccount: !!customer.commercialTariffAssignment,
     commercialTariffId: customer.commercialTariffAssignment?.tariffId ?? "",
     accountType: customer.accountType,
     accountStatus: customer.accountStatus,
@@ -488,6 +490,10 @@ export default function CustomerAccountPage() {
     if (!customerId || !form) {
       return;
     }
+    if (form.commercialAccount && !form.commercialTariffId) {
+      setError("Select a commercial tariff for this Commercial Account.");
+      return;
+    }
 
     const adminKey =
       String("session")
@@ -510,6 +516,7 @@ export default function CustomerAccountPage() {
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({
             ...form,
+            commercialAccount: undefined,
             commercialTariffId: form.commercialTariffId !== (customer?.commercialTariffAssignment?.tariffId ?? "")
               ? form.commercialTariffId || null
               : undefined,
@@ -842,7 +849,7 @@ export default function CustomerAccountPage() {
           <button
             type="button"
             onClick={() => {
-              update("commercialTariffId", customer.commercialTariffAssignment?.tariffId ?? "");
+              setForm(toEditForm(customer));
               setTariffOptions(null);
               setTariffOptionsError("");
               setEditing((current) => !current);
@@ -911,15 +918,20 @@ export default function CustomerAccountPage() {
 
             <EditRow label="Account Type">
               <select
-                value={form.accountType}
-                onChange={(event) =>
-                  update(
-                    "accountType",
-                    event.target.value as AccountType,
-                  )
-                }
+                aria-label="Account type"
+                value={form.commercialAccount ? "COMMERCIAL" : form.accountType}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setForm(current => current ? {
+                    ...current,
+                    commercialAccount: value === "COMMERCIAL",
+                    accountType: value === "COMMERCIAL" ? (current.accountType === "PRIVATE" ? "BUSINESS" : current.accountType) : value as AccountType,
+                    commercialTariffId: value === "COMMERCIAL" ? current.commercialTariffId : "",
+                  } : current);
+                }}
                 className="w-full max-w-xl border border-slate-300 px-3 py-3 text-sm"
               >
+                <option value="COMMERCIAL">Commercial Account</option>
                 <option value="BUSINESS">Business Account</option>
                 <option value="TRADE">Trade Credit Account</option>
                 {form.accountType === "PRIVATE" ? (
@@ -933,7 +945,10 @@ export default function CustomerAccountPage() {
                 <select
                   aria-label="Commercial tariff"
                   value={form.commercialTariffId}
-                  onChange={(event) => update("commercialTariffId", event.target.value)}
+                  onChange={(event) => {
+                    const tariffId = event.target.value;
+                    setForm(current => current ? { ...current, commercialTariffId: tariffId, commercialAccount: !!tariffId } : current);
+                  }}
                   disabled={saving}
                   className="w-full max-w-xl border border-slate-300 px-3 py-3 text-sm"
                 >
