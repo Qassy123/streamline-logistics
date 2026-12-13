@@ -1,4 +1,5 @@
 "use client";
+import { usePaidQuoteDraftReset } from "@/lib/usePaidQuoteDraftReset";
 import { QuoteShiftLength, useQuoteShiftOptions } from "@/components/QuoteShiftLength";
 import {adminFetch} from "@/lib/adminFetch";
 import { collectionChoices,ukClock } from "@/lib/collectionChoices";
@@ -338,6 +339,7 @@ export default function AdminCustomerQuoteForm({ apiBase, accountId, customer, o
   const [savedRouteVersion, setSavedRouteVersion] = useState(0);
   const isEditingSavedRoute = false;
   const QUOTE_FORM_STORAGE_KEY = "streamline_admin_quote_form_draft_" + accountId;
+  usePaidQuoteDraftReset(QUOTE_FORM_STORAGE_KEY);
   const SAVED_ROUTE_STORAGE_KEY = "streamline_admin_saved_route_prefill_" + accountId;
   const VEHICLE_AVAILABILITY_API_URL = apiBase.replace(/\/$/, "") + "/api/vehicles/availability";
   const formRef = useRef<HTMLFormElement | null>(null);

@@ -1,4 +1,13 @@
 import type { Prisma } from "@prisma/client";
+export function driverExpiryAlerts(driver: { active: boolean; officeProfile: unknown; licenceExpiryDate: Date | null }, now = new Date()) {
+  if (!driver.active) return [];
+  const day = (date: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/London" }).format(date);
+  const today = day(now), until = day(new Date(+now + 30 * 86400000));
+  const profile = driver.officeProfile as { licenceExpiry?: string; dqcExpiry?: string; tachoExpiry?: string } | null;
+  return [["Driving licence", profile?.licenceExpiry || (driver.licenceExpiryDate ? day(driver.licenceExpiryDate) : "")],
+    ["DQC", profile?.dqcExpiry], ["Tacho card", profile?.tachoExpiry]].flatMap(([document, expiry]) =>
+    expiry && /^\d{4}-\d{2}-\d{2}$/.test(expiry) && expiry <= until ? [{ document: document!, expiry, expired: expiry < today }] : []);
+}
 export const jsonValue = (v: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(v));
 export function profileGroups(profile: unknown, legacy = "") {
   const p = profile as { licenceGroups?: string[] } | null;

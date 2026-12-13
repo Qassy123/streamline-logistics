@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import ConfirmedQuoteDraftCleanup from "@/components/account/ConfirmedQuoteDraftCleanup";
 import BookingConfirmationDetails from "@/components/account/BookingConfirmationDetails";
 import PaymentSuccessAccountStatus from "@/components/account/PaymentSuccessAccountStatus";
 import {
@@ -123,7 +123,7 @@ export default async function PaymentSuccessPage({
   const confirmation = await confirmCheckout(quoteId, session_id);
   if (confirmation?.success && confirmation.adminCheckout && confirmation.booking) {
     const day = confirmation.booking.collectionDate?.slice(0, 10);
-    redirect(day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/bookings?date=${day}` : "/admin/bookings");
+    return <ConfirmedQuoteDraftCleanup quoteId={quoteId!} returnTo={day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? `/admin/bookings?date=${day}` : "/admin/bookings"} />;
   }
   if (adminCheckout === "1") {
     return <main className="min-h-screen bg-[#F4F8FF] p-6 text-[#071D49]"><section className="mx-auto max-w-xl space-y-4 rounded-2xl border bg-white p-6">
@@ -133,6 +133,7 @@ export default async function PaymentSuccessPage({
     </section></main>;
   }
   const confirmedBooking = confirmation?.booking;
+  const paidQuoteDraftCleanup = confirmation?.success && confirmedBooking && quoteId ? <ConfirmedQuoteDraftCleanup quoteId={quoteId} /> : null;
   const quote = await getQuote(quoteId);
 
   const bookingReference =
@@ -149,6 +150,7 @@ export default async function PaymentSuccessPage({
 
   return (
     <main className="min-h-screen bg-[#F4F8FF] px-4 py-8 text-[#071D49] sm:px-6 sm:py-12">
+      {paidQuoteDraftCleanup}
       <div className="mx-auto max-w-6xl">
         <section className="overflow-hidden rounded-[1.5rem] border border-[#D7E6FF] bg-white shadow-2xl shadow-black/10 sm:rounded-[2rem]">
           <div className="bg-[linear-gradient(135deg,_#020B1F_0%,_#071D49_55%,_#006CFF_100%)] p-6 text-white sm:p-10">

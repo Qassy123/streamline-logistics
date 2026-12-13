@@ -1,4 +1,5 @@
 "use client";
+import { clearPaidQuoteDraft } from "@/lib/quoteDraftCompletion";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -91,6 +92,8 @@ export default function PaymentSuccessAccountStatus({
           return;
         }
 
+        const confirmed = await confirmResponse.json().catch(() => null);
+        if (confirmed?.success && confirmed.booking && quoteId) clearPaidQuoteDraft(quoteId);
         setFinaliseMessage("Booking confirmed and linked to your dashboard.");
       } catch {
         setAuthState("guest");

@@ -1,6 +1,8 @@
 import {centralAdminAccess} from "../lib/centralAdmin";
 import { Router, type Request, type Response } from "express";
 import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { registerStaffDocuments, validateStaffProfile, bindStaffDocuments, StaffProfileError, staffUsernameSchema } from "../lib/adminStaffProfile";
 import { AdminRole, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 
@@ -15,6 +17,7 @@ function requireAdminKey(
 ) { const access=centralAdminAccess(request); if(!access.authorised){response.status(access.status).json({error:access.error,message:access.error});return;} next(); }
 
 router.use(requireAdminKey);
+registerStaffDocuments(router);
 
 function normaliseString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -55,6 +58,7 @@ function isAdminRole(value: unknown): value is AdminRole {
 }
 
 const safeAdminSelect = {
+  username: true,
   id: true,
   name: true,
   email: true,
@@ -172,6 +176,7 @@ router.get("/:id", async (request, response) => {
       where: { id: request.params.id },
       select: {
         ...safeAdminSelect,
+        staffProfile: true,
         sessions: {
           select: {
             id: true,
@@ -270,18 +275,22 @@ router.post("/", async (request, response) => {
       return;
     }
 
+    const username = normaliseString(request.body.username) ? staffUsernameSchema.parse(request.body.username) : undefined;
+    if (username && await prisma.adminUser.findFirst({ where: { username: { equals: username, mode: "insensitive" } }, select: { id: true } })) {
+      return void response.status(409).json({ success: false, message: "This login username is already in use." });
+    }
     const passwordHash = await bcrypt.hash(password, 12);
 
-    const admin = await prisma.adminUser.create({
-      data: {
-        name,
-        email,
-        passwordHash,
-        mustSetup: true,
-        role,
-        active,
-      },
-      select: safeAdminSelect,
+    const admin = await prisma.$transaction(async transaction => {
+      const profile = await validateStaffProfile(transaction, request.body.staffProfile, null, centralAdminAccess(request).admin!.id);
+      const created = await transaction.adminUser.create({
+        data: { name, email, username, passwordHash, mustSetup: true, role,
+          active: active && (!profile || profile.employmentStatus === "ACTIVE"),
+          ...(profile ? { staffProfile: profile as Prisma.InputJsonValue } : {}) },
+        select: safeAdminSelect,
+      });
+      await bindStaffDocuments(transaction, profile, created.id);
+      return created;
     });
 
     await prisma.auditLog.create({
@@ -304,6 +313,7 @@ router.post("/", async (request, response) => {
       admin,
     });
   } catch (error) {
+    if (error instanceof z.ZodError || error instanceof StaffProfileError) return void response.status(400).json({ success: false, message: error instanceof z.ZodError ? error.issues.map(issue => issue.message).join(" ") : error.message });
     console.error("POST /api/admin/permissions failed", error);
     response.status(500).json({
       success: false,
@@ -396,25 +406,34 @@ router.patch("/:id", async (request, response) => {
       }
     }
 
+    const username = request.body.username === undefined ? undefined : normaliseString(request.body.username) ? staffUsernameSchema.parse(request.body.username) : null;
+    if (username && await prisma.adminUser.findFirst({ where: { id: { not: request.params.id }, username: { equals: username, mode: "insensitive" } }, select: { id: true } })) {
+      return void response.status(409).json({ success: false, message: "This login username is already in use." });
+    }
     const passwordHash = password
       ? await bcrypt.hash(password, 12)
       : undefined;
 
     const admin = await prisma.$transaction(async (transaction) => {
+      const profile = await validateStaffProfile(transaction, request.body.staffProfile, request.params.id, centralAdminAccess(request).admin!.id);
       const updated = await transaction.adminUser.update({
         where: { id: request.params.id },
         data: {
           name,
           email,
           role,
-          active,
+          active: profile && profile.employmentStatus !== "ACTIVE" ? false : active,
+          username,
+          ...(profile ? { staffProfile: profile as Prisma.InputJsonValue } : {}),
           passwordHash,
           ...(passwordHash ? {mustSetup:true} : {}),
         },
         select: safeAdminSelect,
       });
 
-      if (active === false || passwordHash) {
+      await bindStaffDocuments(transaction, profile, updated.id);
+
+      if (updated.active === false || passwordHash) {
         await transaction.adminSession.deleteMany({
           where: { adminId: request.params.id },
         });
@@ -450,6 +469,7 @@ router.patch("/:id", async (request, response) => {
       admin,
     });
   } catch (error) {
+    if (error instanceof z.ZodError || error instanceof StaffProfileError) return void response.status(400).json({ success: false, message: error instanceof z.ZodError ? error.issues.map(issue => issue.message).join(" ") : error.message });
     console.error("PATCH /api/admin/permissions/:id failed", error);
     response.status(500).json({
       success: false,

@@ -31,6 +31,7 @@ function tabClasses(href: string, active: boolean) {
 export default function DriverOfficeLayout({ children }: { children: ReactNode }) {
   const path = usePathname(), { admin } = useAdminSession();
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [expiryCount, setExpiryCount] = useState(0);
   useEffect(() => {
     if (!["SUPER_ADMIN", "OFFICE_MANAGER", "DISPATCHER"].includes(admin.role)) return;
     let disposed = false, generation = 0;
@@ -38,11 +39,13 @@ export default function DriverOfficeLayout({ children }: { children: ReactNode }
     const refresh = async () => {
       if (document.visibilityState === "hidden") return;
       const cycle = ++generation;
-      try {
-        const result = await officeRequest<{ counts: Record<string, number> }>("/queue-counts", undefined, "GET", controller.signal);
-        if (!disposed && cycle === generation) setCounts(result.counts);
-      } catch {
-        if (!disposed && cycle === generation) setCounts({});
+      const [queues, expiry] = await Promise.allSettled([
+        officeRequest<{ counts: Record<string, number> }>("/queue-counts", undefined, "GET", controller.signal),
+        officeRequest<{ alerts: { driverId: string }[] }>("/expiry-alerts", undefined, "GET", controller.signal),
+      ]);
+      if (!disposed && cycle === generation) {
+        setCounts(queues.status === "fulfilled" ? queues.value.counts : {});
+        setExpiryCount(expiry.status === "fulfilled" ? new Set(expiry.value.alerts.map(alert => alert.driverId)).size : 0);
       }
     };
     void refresh();
@@ -57,5 +60,6 @@ export default function DriverOfficeLayout({ children }: { children: ReactNode }
       window.removeEventListener("driver-office-queues-changed", refresh);
     };
   }, [path, admin.role]);
-  return <div className="mx-auto max-w-[1500px] p-4 sm:p-6"><nav aria-label="Driver office sections" className="mb-6 flex flex-wrap gap-2">{tabs.filter(([label]) => !label.startsWith("Employee") || ["SUPER_ADMIN", "OFFICE_MANAGER", "ACCOUNTS"].includes(admin.role)).map(([label, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${tabClasses(href, path === href)}`}>{label}{trafficLightClasses[href] && counts[href.split("/").pop()!] > 0 && <span className="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-slate-950" aria-label={`${counts[href.split("/").pop()!]} items`}>{counts[href.split("/").pop()!]}</span>}</Link>)}</nav>{children}</div>;
+  const tabCount = (href: string) => href === "/admin/drivers" ? expiryCount : counts[href.split("/").pop()!] || 0;
+  return <div className="mx-auto max-w-[1500px] p-4 sm:p-6"><nav aria-label="Driver office sections" className="mb-6 flex flex-wrap gap-2">{tabs.filter(([label]) => !label.startsWith("Employee") || ["SUPER_ADMIN", "OFFICE_MANAGER", "ACCOUNTS"].includes(admin.role)).map(([label, href]) => <Link key={href} href={href} aria-current={path === href ? "page" : undefined} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${tabClasses(href, path === href)}`}>{label}{tabCount(href) > 0 && <span className="ml-2 inline-flex min-w-6 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-slate-950" aria-label={`${tabCount(href)} items`}>{tabCount(href)}</span>}</Link>)}</nav>{children}</div>;
 }

@@ -1,4 +1,5 @@
 import { deliveryProofGroups } from "../lib/deliveryProof";
+import { driverExpiryAlerts } from "../lib/driverOfficeRules";
 import express from "express";
 import bcrypt from "bcryptjs";
 import multer from "multer";
@@ -35,12 +36,9 @@ const isCommercial = (b: { commercialAllocation: unknown; commercialContractShif
 router.get("/tracking/:id", route(async (req, res) => { res.json(await officeTracking(id(req.params.id))); }));
 
 router.get("/expiry-alerts", route(async (_req, res) => {
-  const drivers = await prisma.driver.findMany({ where: { active: true, removedFromListAt: null }, select: { id: true, name: true, officeProfile: true, licenceExpiryDate: true } });
-  const today = ukDateKey(new Date()), until = ukDateKey(new Date(Date.now() + 30 * 86400000));
-  const alerts = drivers.flatMap(d => {
-    const p = d.officeProfile as { licenceExpiry?: string; dqcExpiry?: string; tachoExpiry?: string } | null;
-    return [["Driving licence", p?.licenceExpiry || (d.licenceExpiryDate ? ukDateKey(d.licenceExpiryDate) : "")], ["DQC", p?.dqcExpiry], ["Tacho card", p?.tachoExpiry]].flatMap(([document, expiry]) => expiry && expiry <= until ? [{ driverId: d.id, name: d.name, document, expiry, expired: expiry < today }] : []);
-  }); res.json({ alerts });
+  const drivers = await prisma.driver.findMany({ where: { active: true, removedFromListAt: null }, select: { id: true, name: true, active: true, officeProfile: true, licenceExpiryDate: true } });
+  const now = new Date();
+  res.json({ alerts: drivers.flatMap(driver => driverExpiryAlerts(driver, now).map(alert => ({ driverId: driver.id, name: driver.name, ...alert }))) });
 }));
 
 router.get("/sms-status", route(async (_req, res) => {
@@ -53,7 +51,7 @@ router.get("/profiles", route(async (req, res) => {
   const q = text(req.query.q, 100);
   const drivers = await prisma.driver.findMany({ where: { removedFromListAt: null, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) },
     include: { vehicle: true }, orderBy: { name: "asc" }, take: 500 });
-  res.json({ drivers: drivers.map(({ password, sessionToken, ...driver }) => ({ ...driver, groups: profileGroups(driver.officeProfile, driver.licenceType || "") })) });
+  res.json({ drivers: drivers.map(({ password, sessionToken, ...driver }) => ({ ...driver, expiryAlerts: driverExpiryAlerts(driver), groups: profileGroups(driver.officeProfile, driver.licenceType || "") })) });
 }));
 
 router.post("/profiles", route(async (req, res, admin) => {

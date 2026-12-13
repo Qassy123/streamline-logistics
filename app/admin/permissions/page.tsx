@@ -1,5 +1,6 @@
 "use client";
 import {adminFetch} from "@/lib/adminFetch";
+import StaffProfileFields, { type StaffProfile } from "@/components/admin/StaffProfileFields";
 
 import {
   KeyRound,
@@ -34,6 +35,8 @@ const ADMIN_ROLES = [
 type AdminRole = (typeof ADMIN_ROLES)[number];
 
 type AdminUser = {
+  username?: string | null;
+  staffProfile?: StaffProfile | null;
   id: string;
   name: string;
   email: string;
@@ -63,6 +66,8 @@ type Summary = {
 };
 
 type FormState = {
+  username: string;
+  staffProfile: StaffProfile;
   name: string;
   email: string;
   password: string;
@@ -72,6 +77,8 @@ type FormState = {
 };
 
 const emptyForm: FormState = {
+  username: "",
+  staffProfile: { title: "Mr", employmentStatus: "ACTIVE", documents: {} },
   name: "",
   email: "",
   password: "",
@@ -122,6 +129,7 @@ export default function AdminPermissionsPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit" | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -211,22 +219,22 @@ export default function AdminPermissionsPage() {
     setModalMode("create");
   }
 
-  function openEdit(admin: AdminUser) {
+  async function openEdit(admin: AdminUser) {
     clearMessages();
-    setSelectedAdmin(admin);
-    setForm({
-      name: admin.name,
-      email: admin.email,
-      password: "",
-      role: admin.role,
-      active: admin.active,
-      reason: "",
-    });
-    setModalMode("edit");
+    try {
+      const response = await adminFetch(`${API_BASE_URL}/api/admin/permissions/${encodeURIComponent(admin.id)}`);
+      const result = await response.json(); if (!response.ok) throw new Error(result.message || "Unable to load staff details.");
+      const saved = result.admin as AdminUser;
+      setSelectedAdmin(saved);
+      setForm({ name: saved.name, email: saved.email, password: "", username: saved.username || "", role: saved.role, active: saved.active, reason: "",
+        staffProfile: { ...(saved.staffProfile || {}), employmentStatus: saved.active ? "ACTIVE" : saved.staffProfile?.employmentStatus === "LEFT" ? "LEFT" : "SUSPENDED" } });
+      setModalMode("edit");
+    } catch (e) { setError((e as Error).message); }
   }
 
   async function submitForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (uploading || saving) return;
     clearMessages();
     setSaving(true);
 
@@ -240,6 +248,8 @@ export default function AdminPermissionsPage() {
           method: isEdit ? "PATCH" : "POST",
           headers: {"Content-Type": "application/json"},
           body: JSON.stringify({
+            username: form.username || undefined,
+            staffProfile: form.staffProfile,
             name: form.name,
             email: form.email,
             password: form.password || undefined,
@@ -663,7 +673,7 @@ export default function AdminPermissionsPage() {
 
       {modalMode ? (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
+          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
             <div className="sticky top-0 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
               <h2 className="text-xl font-bold text-slate-950">
                 {modalMode === "create"
@@ -672,6 +682,7 @@ export default function AdminPermissionsPage() {
               </h2>
               <button
                 type="button"
+                disabled={saving || uploading}
                 onClick={() => setModalMode(null)}
                 className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
               >
@@ -754,14 +765,18 @@ export default function AdminPermissionsPage() {
                 </Field>
               </div>
 
+              <Field label="Office login username"><input className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" autoComplete="off" minLength={3} maxLength={30} pattern="[a-zA-Z0-9][a-zA-Z0-9._-]{2,29}" value={form.username} onChange={event => setForm(current => ({ ...current, username: event.target.value }))} /></Field>
+              <StaffProfileFields key={selectedAdmin?.id || "new"} staffId={selectedAdmin?.id} value={form.staffProfile} disabled={saving} onBusyChange={setUploading} onChange={profile => setForm(current => ({ ...current, staffProfile: profile, active: profile.employmentStatus === "ACTIVE", name: [profile.firstName, profile.middleName, profile.lastName].filter(Boolean).join(" ") || current.name }))} />
               <label className="flex items-center gap-3 rounded-xl border border-slate-200 p-4">
                 <input
                   type="checkbox"
+                  disabled={saving || uploading}
                   checked={form.active}
                   onChange={(event) =>
                     setForm((current) => ({
                       ...current,
                       active: event.target.checked,
+                      staffProfile: { ...current.staffProfile, employmentStatus: event.target.checked ? "ACTIVE" : "SUSPENDED" },
                     }))
                   }
                   className="h-4 w-4 accent-[#FF6A00]"
@@ -793,14 +808,15 @@ export default function AdminPermissionsPage() {
               <div className="flex justify-end gap-3 border-t border-slate-200 pt-5">
                 <button
                   type="button"
-                  onClick={() => setModalMode(null)}
+                  disabled={saving || uploading}
+                onClick={() => setModalMode(null)}
                   className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploading}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#FF6A00] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#E85F00] disabled:opacity-50"
                 >
                   {saving ? (

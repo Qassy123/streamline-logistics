@@ -1125,6 +1125,7 @@ model DiscountRule {
 }
 
 model AdminUser {
+  staffProfile Json?
   username String? @unique
   mustSetup Boolean @default(false)
   id           String    @id @default(cuid())

@@ -1,4 +1,5 @@
 "use client";
+import { rememberQuoteDraft } from "@/lib/quoteDraftCompletion";
 import {adminFetch} from "@/lib/adminFetch";
 import PlanningDiscountSelect from "@/components/admin/PlanningDiscountSelect";
 import BookingPriceBreakdown from "@/components/admin/BookingPriceBreakdown";
@@ -762,6 +763,7 @@ export default function AdminPlanningBoardPage() {
         throw new Error(payload.error || "Unable to create guest quote.");
       }
 
+      rememberQuoteDraft(payload.quote.id, "streamline_admin_quote_form_draft_" + form.accountId, "streamline_admin_saved_route_prefill_" + form.accountId);
       return {
         quoteId: payload.quote.id,
         calculation: payload.calculation || null,
@@ -783,6 +785,7 @@ export default function AdminPlanningBoardPage() {
       throw new Error(payload.error || "Unable to create customer quote.");
     }
 
+    rememberQuoteDraft(payload.quote.id, "streamline_admin_quote_form_draft_" + form.accountId, "streamline_admin_saved_route_prefill_" + form.accountId);
     return {
       quoteId: payload.quote.id,
       calculation: payload.calculation || null,

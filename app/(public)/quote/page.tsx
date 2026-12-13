@@ -1,4 +1,6 @@
 "use client";
+import { usePaidQuoteDraftReset } from "@/lib/usePaidQuoteDraftReset";
+import { rememberQuoteDraft } from "@/lib/quoteDraftCompletion";
 import { collectionChoices,ukClock } from "@/lib/collectionChoices";
 import { quotePriceBreakdown } from "@/lib/quotePriceBreakdown";
 import CustomerQuoteGate from "@/components/CustomerQuoteGate";
@@ -353,6 +355,7 @@ function QuotePageLoading() {
 }
 
 function QuotePageForm() {
+  usePaidQuoteDraftReset(QUOTE_FORM_STORAGE_KEY);
   const router = useRouter();
   const searchParams = useSearchParams();
   const [savedRouteVersion, setSavedRouteVersion] = useState(0);
@@ -1144,6 +1147,8 @@ function QuotePageForm() {
         throw new Error(getResponseErrorMessage(data));
       }
 
+      saveQuoteDraft();
+      rememberQuoteDraft(data.id);
       router.push(`/quote/${data.id}`);
     } catch (error) {
       console.error("Quote submission error:", error);
