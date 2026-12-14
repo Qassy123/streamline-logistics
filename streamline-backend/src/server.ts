@@ -1,16 +1,16 @@
+import adminEmailRoutes from "./routes/adminEmails";
+import { processTradeDecisionEmails } from "./lib/tradeDecisionEmail";
 import adminDriverOfficeRoutes from "./routes/adminDriverOffice";
 import { processOfficeCompletions } from "./lib/driverOffice";
 import { processDriverAssignmentSms } from "./lib/driverAssignmentSms";
 import {attachCentralAdmin} from "./lib/centralAdmin";
 import adminAssistantRoutes from "./routes/adminAssistant";
-import {runInvoiceReminders} from "./routes/invoices";
 import {processMonthlyTradeBilling} from "./lib/monthlyTradeBilling";
 import { processCommercialContractBilling } from "./lib/commercialContracts";
 import adminCommercialAllocationRoutes from "./routes/adminCommercialAllocations";
 import adminCommercialContractRoutes from "./routes/adminCommercialContracts";
 import { processAdminSms,smsConfiguration } from "./lib/adminSms";
 import accountRecoveryRoutes from "./routes/accountRecovery";
-import { processTradeDecisionEmails } from "./lib/tradeDecisionEmail";
 import { driverVehicleRecords } from "./routes/vehicleRecords";
 import { evidenceLinks } from "./lib/operationalEvidence";
 import driverShiftRoutes from "./routes/driverShifts";
@@ -104,6 +104,7 @@ app.use("/api/driver/pod", driverPodRoutes);
    Admin Routes
 ---------------------------------- */
 
+app.use("/api/admin/emails", adminEmailRoutes);
 app.use("/api/admin/drivers/office", adminDriverOfficeRoutes);
 app.use("/api/admin/drivers", adminDriverRoutes);
 app.use("/api/admin/assistant", adminAssistantRoutes);
@@ -136,12 +137,9 @@ app.get("/", (_request, response) => {
 });
 
 const PORT = process.env.PORT || 5000;
-const INVOICE_REMINDER_INTERVAL_MS = 60 * 60 * 1000;
-const INVOICE_REMINDER_INITIAL_DELAY_MS = 60 * 1000;
 const BILLING_CYCLE_INTERVAL_MS = 60 * 60 * 1000;
 const BILLING_CYCLE_INITIAL_DELAY_MS = 90 * 1000;
 
-async function processInvoiceReminders(){try{const result=await runInvoiceReminders();console.log(`Invoice reminders processed. Sent: ${result.sent}, skipped: ${result.skipped}, failures: ${result.failures.length}.`);}catch(error){console.error("Invoice reminder scheduler error:",error);}}
 async function processAutomaticBillingCycles(){try{const result=await processMonthlyTradeBilling();console.log(`Automatic billing cycles processed. Created: ${result.created.length}, failures: ${result.failures.length}.`);}catch(error){console.error("Automatic billing-cycle scheduler error:",error);}}
 
 app.listen(PORT, () => {
@@ -151,14 +149,6 @@ app.listen(PORT, () => {
   const sms=smsConfiguration();if(sms.enabled&&!sms.ready)console.warn("Admin SMS is enabled but provider settings are incomplete.");
   const runSms=()=>void processAdminSms().catch(()=>console.error("Admin SMS processing failed. Check provider settings and outbox records."));
   setTimeout(runSms,15000);setInterval(runSms,30000);
-
-  setTimeout(() => {
-    void processInvoiceReminders();
-
-    setInterval(() => {
-      void processInvoiceReminders();
-    }, INVOICE_REMINDER_INTERVAL_MS);
-  }, INVOICE_REMINDER_INITIAL_DELAY_MS);
 
   setTimeout(() => {
     void processAutomaticBillingCycles();

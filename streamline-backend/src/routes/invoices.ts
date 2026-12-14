@@ -2168,6 +2168,7 @@ router.post("/admin/monthly-summary/:userId/:summaryId/send", async (req, res) =
     }
     if (!recipient) return res.status(400).json({ error: "This customer account has no invoice email address." });
     const result = await sendEmail({
+      intent: "MANUAL",
       to: recipient,
       subject: `Consolidated invoice ${details.number}`,
       html: emailLayout("Consolidated invoice", details.status === "PAID"
@@ -2535,162 +2536,11 @@ router.post("/admin/:id/payment-allocations", async (req, res) => {
 });
 
 
-export async function runInvoiceReminders(){
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setUTCHours(0, 0, 0, 0);
-    const todayEnd = new Date(todayStart);
-    todayEnd.setUTCDate(todayEnd.getUTCDate() + 1);
-    const approachingEnd = new Date(todayStart);
-    approachingEnd.setUTCDate(approachingEnd.getUTCDate() + 4);
-
-    const invoices = await prisma.invoice.findMany({
-      where: {
-        commercialContractInvoice: null,
-        commercialPeriod: null,
-        dueDate: { not: null },
-        status: {
-          in: ["SENT", "PARTIALLY_PAID", "OVERDUE", "ISSUED"],
-        },
-        userId: { not: null },
-      },
-      include: {
-        user: { include: { billingProfile: true } },
-        allocations: true,
-        creditNotes: true,
-        auditEvents: {
-          where: { createdAt: { gte: todayStart } },
-        },
-      },
-    });
-
-    let sent = 0;
-    let skipped = 0;
-    const failures: Array<{ invoiceNumber: string; error: string }> = [];
-
-    for (const invoice of invoices) {
-      if (!invoice.user || !invoice.dueDate) {
-        skipped += 1;
-        continue;
-      }
-
-      const paid = invoice.allocations.reduce(
-        (sum, allocation) => sum.add(allocation.amount),
-        new Prisma.Decimal(0),
-      );
-      const credits = invoice.creditNotes
-        .filter((creditNote) => creditNote.status === "ISSUED")
-        .reduce(
-          (sum, creditNote) => sum.add(creditNote.amount),
-          new Prisma.Decimal(0),
-        );
-      const outstanding = invoice.total.sub(paid).sub(credits);
-
-      if (outstanding.lessThanOrEqualTo(0)) {
-        skipped += 1;
-        continue;
-      }
-
-      let reminderType:
-        | "APPROACHING_DUE"
-        | "DUE_TODAY"
-        | "OVERDUE"
-        | null = null;
-
-      if (invoice.dueDate < todayStart) {
-        if (invoice.user.billingProfile?.reminderOverdue !== false) {
-          reminderType = "OVERDUE";
-        }
-      } else if (invoice.dueDate < todayEnd) {
-        if (invoice.user.billingProfile?.reminderDueToday !== false) {
-          reminderType = "DUE_TODAY";
-        }
-      } else if (invoice.dueDate < approachingEnd) {
-        if (invoice.user.billingProfile?.reminderApproachingDue !== false) {
-          reminderType = "APPROACHING_DUE";
-        }
-      }
-
-      if (!reminderType) {
-        skipped += 1;
-        continue;
-      }
-
-      // Only send one reminder per invoice per calendar day.
-      // The timestamp is persisted on the invoice so repeated scheduler runs
-      // cannot send the same reminder again during the same day.
-      const reminderAlreadySentToday =
-        invoice.lastReminderSentAt &&
-        invoice.lastReminderSentAt >= todayStart &&
-        invoice.lastReminderSentAt < todayEnd;
-
-      if (reminderAlreadySentToday) {
-        skipped += 1;
-        continue;
-      }
-
-      const eventType = `REMINDER_${reminderType}`;
-
-      const recipient =
-        invoice.user.billingProfile?.accountsEmail ||
-        invoice.user.accountsEmail ||
-        invoice.user.email;
-      const accountName =
-        invoice.user.companyName || invoice.user.name || recipient;
-
-      try {
-        const providerMessageId = await sendInvoiceReminderEmail({
-          to: recipient,
-          invoiceNumber: invoice.invoiceNumber,
-          accountName,
-          dueDate: invoice.dueDate,
-          outstanding,
-          reminderType,
-        });
-
-        await prisma.$transaction(async (transaction) => {
-          await transaction.emailLog.create({
-            data: {
-              type: "INVOICE",
-              status: "SENT",
-              recipient,
-              subject: `${reminderType.replace(/_/g, " ")} - ${invoice.invoiceNumber}`,
-              providerMessageId,
-              sentAt: new Date(),
-              userId: invoice.userId,
-              bookingId: invoice.bookingId,
-              invoiceId: invoice.id,
-            },
-          });
-          await transaction.invoiceAuditEvent.create({
-            data: {
-              invoiceId: invoice.id,
-              eventType,
-              description: `${reminderType.replace(/_/g, " ").toLowerCase()} reminder sent to ${recipient}.`,
-            },
-          });
-
-          await transaction.invoice.update({
-            where: { id: invoice.id },
-            data: {
-              lastReminderSentAt: new Date(),
-              ...(reminderType === "OVERDUE" && invoice.status !== "OVERDUE"
-                ? { status: "OVERDUE" }
-                : {}),
-            },
-          });
-        });
-        sent += 1;
-      } catch (error) {
-        failures.push({
-          invoiceNumber: invoice.invoiceNumber,
-          error: error instanceof Error ? error.message : "Reminder failed.",
-        });
-      }
-    }
-
-    return {success:true,sent,skipped,failures};
+export async function runInvoiceReminders() {
+  return { sent: 0, skipped: 0, failures: [] as { invoiceNumber: string; error: string }[], disabled: true,
+    message: "Automatic invoice reminders are disabled. Select the customer and invoice in Emails to send a reminder manually." };
 }
+
 router.post("/admin/process-reminders",async(req,res)=>{const access=requireAdmin(req);if(!access.authorised)return res.status(access.status).json({error:access.error});try{res.json(await runInvoiceReminders());}catch{res.status(500).json({error:"Unable to process invoice reminders."});}});
 
 router.get("/admin/credit-exposure/:userId", async (req, res) => {

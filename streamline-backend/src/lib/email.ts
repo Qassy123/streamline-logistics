@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { emailAllowed, type EmailIntent } from "./emailPolicy";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -19,7 +20,17 @@ export function departmentSender(department: EmailDepartment): string {
   return names[department] + " <" + departmentEmail(department) + ">";
 }
 
+export function manualSender(department: EmailDepartment, senderName: string): string {
+  const base = department === "info" ? process.env.EMAIL_FROM?.trim() || departmentSender("info") : departmentSender(department);
+  const address = /<([^>]+)>/.exec(base)?.[1] || base;
+  const team = departmentSender(department).split(" <")[0];
+  const safeName = senderName.replace(/[\r\n<>"\\]/g, " ").trim();
+  return `"${safeName} | ${team}" <${address}>`;
+}
+
 type SendEmailInput = {
+  intent?: EmailIntent;
+  senderName?: string;
   to: string;
   attachments?: {filename:string;content:Buffer}[];
   idempotencyKey?:string;
@@ -29,13 +40,14 @@ type SendEmailInput = {
   department?: EmailDepartment;
 };
 
-export async function sendEmail({ to, subject, html, replyTo, attachments, idempotencyKey, department = "info" }: SendEmailInput) {
+export async function sendEmail({ to, subject, html, replyTo, attachments, idempotencyKey, department = "info", intent = "AUTOMATIC", senderName }: SendEmailInput) {
+  if (!emailAllowed(intent)) return { skipped: true, disabled: true };
   if (!process.env.RESEND_API_KEY) {
     console.warn("RESEND_API_KEY missing. Email skipped:", subject);
     return { skipped: true };
   }
 
-  const from = department === "info"
+  const from = intent === "MANUAL" && senderName ? manualSender(department, senderName) : department === "info"
     ? process.env.EMAIL_FROM?.trim() || departmentSender("info")
     : departmentSender(department);
 

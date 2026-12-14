@@ -1922,3 +1922,41 @@ model AdminSmsOutbox {
   updatedAt DateTime @updatedAt
   @@index([status,nextAttemptAt])
 }
+
+model CustomerEmailMessage {
+  id String @id
+  customerId String
+  accountCategory String
+  templateKey String
+  recipient String
+  department String
+  subject String
+  body String
+  payloadHash String
+  contextRevision String
+  quoteId String?
+  bookingId String?
+  invoiceId String?
+  status String @default("SENDING")
+  providerMessageId String?
+  lastError String?
+  createdBy String
+  senderName String @default("Streamline Logistics Group")
+  sentAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([customerId, createdAt])
+  @@index([status, updatedAt])
+}
+model ContactEnquiry {
+  id String @id @default(cuid())
+  name String
+  email String
+  phone String?
+  service String?
+  pickup String?
+  delivery String?
+  message String
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}

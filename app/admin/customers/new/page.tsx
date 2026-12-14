@@ -285,7 +285,7 @@ export default function AddNewCustomerPage() {
 
       setMessage("Customer account created successfully.");
 
-      router.push(`/admin/customers/${result.customer.id}?passwordInvitation=${result.passwordInvitation?.sent ? "sent" : "failed"}`);
+      router.push(`/admin/customers/${result.customer.id}?passwordInvitation=${result.passwordInvitation?.sent ? "sent" : result.passwordInvitation?.manualRequired ? "manual" : "failed"}`);
       router.refresh();
     } catch (requestError) {
       setError(

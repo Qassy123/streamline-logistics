@@ -332,7 +332,7 @@ export default function CustomerAccountPage() {
 
   const [invitationBusy,setInvitationBusy]=useState(false);
   const [invitationResult,setInvitationResult]=useState("");
-  useEffect(()=>{const status=new URLSearchParams(window.location.search).get("passwordInvitation");if(status)setInvitationResult(status==="sent"?"Password setup link emailed to the customer.":"Customer created, but the password setup email was not sent. Use Send password setup link to retry.");},[]);
+  useEffect(()=>{const status=new URLSearchParams(window.location.search).get("passwordInvitation");if(status)setInvitationResult(status==="manual"?"Customer created. No email was sent automatically. Use Send password setup link when ready.":status==="sent"?"Password setup link emailed to the customer.":"Customer created, but the password setup email was not sent. Use Send password setup link to retry.");},[]);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [invoiceRefreshVersion, setInvoiceRefreshVersion] = useState(0);
   const [openCommercialInvoice, setOpenCommercialInvoice] = useState<{ id: string; sequence: number }>();

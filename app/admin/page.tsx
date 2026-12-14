@@ -7,6 +7,7 @@ import {
   CircleDollarSign,
   ClipboardList,
   FileText,
+  Mail,
   PackageSearch,
   ReceiptText,
   Search,
@@ -70,6 +71,7 @@ const modules = [
     icon: Building2,
     group: "Customers",
   },
+  { title: "Emails", description: "Prepare personalised customer emails, review the message and send it manually.", href: "/admin/emails", icon: Mail, group: "Customers" },
   {
     title: "Quotes",
     description: "Create, send, edit, accept, expire and convert customer quotes into bookings.",

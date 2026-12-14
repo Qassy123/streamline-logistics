@@ -37,7 +37,7 @@ router.post("/:kind/request",async(req,res)=>{
      const reset=await prisma.accountRecoveryToken.create({data:{kind,subjectId:account.id,tokenHash:hash(token),expiresAt:new Date(Date.now()+1800000)}});resetId=reset.id;
      content=`<p><a href="${escape(url.toString())}">Reset your password</a></p><p>This link expires in 30 minutes and can be used once. If you did not request it, ignore this email.</p>`;
     }
-    const result=await sendEmail({to:account.email,department:"support",subject:usernameOnly?"Your Streamline sign-in details":"Reset your Streamline password",html:emailLayout("Account recovery",content,"support")});
+    const result=await sendEmail({ intent: "ACCOUNT_ACCESS",to:account.email,department:"support",subject:usernameOnly?"Your Streamline sign-in details":"Reset your Streamline password",html:emailLayout("Account recovery",content,"support")});
     if(("skipped" in result&&result.skipped)||("error" in result&&result.error))throw new Error("Email delivery failed");
    }catch{if(resetId)await prisma.accountRecoveryToken.update({where:{id:resetId},data:{usedAt:new Date()}});console.warn("Account recovery email could not be delivered.");}
   }

@@ -507,7 +507,7 @@ function shift(id, day, hours, status, actualMiles, guaranteed = true, decision 
   console.log("PASS admin can complete a monthly-billed Business contract shift while ordinary Business work still requires payment.");
 
   const invoiceRoutes = source("streamline-backend/src/routes/invoices.ts");
-  assert(invoiceRoutes.slice(invoiceRoutes.indexOf("export async function runInvoiceReminders")).includes("commercialContractInvoice: null"));
+  assert(invoiceRoutes.slice(invoiceRoutes.indexOf("export async function runInvoiceReminders")).includes("Automatic invoice reminders are disabled"));
   assert(source("streamline-backend/src/lib/monthlyTradeBilling.ts").includes("commercialContractShift: null"));
   assert(!source("streamline-backend/src/lib/commercialContracts.ts").includes("sendEmail"));
   console.log("PASS contract drafts bypass individual billing and automated email reminders.");

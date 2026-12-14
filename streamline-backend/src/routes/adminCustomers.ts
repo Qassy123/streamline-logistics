@@ -958,7 +958,7 @@ router.get("/:id", async (req, res) => {
 router.post("/:id/password-invitation", async(req,res)=>{
   const admin=requireAdmin(req);if(!admin.authorised)return res.status(admin.status).json({error:admin.error});
   try {
-    const result=await sendCustomerPasswordInvite(getString(req.params.id));
+    const result=await sendCustomerPasswordInvite(getString(req.params.id), true);
     res.status(result.sent?200:503).json({passwordInvitation:result,...(!result.sent?{error:result.error}:{})});
   }catch{res.status(500).json({error:"Unable to send the password setup link."});}
 });

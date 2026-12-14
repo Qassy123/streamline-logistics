@@ -35,6 +35,7 @@ const navigationItems: NavigationItem[] = [
     label: "Trade Accounts",
     href: "/admin/trade-accounts",
   },
+  { label: "Emails", href: "/admin/emails" },
   { label: "Quotes", href: "/admin/quotes" },
   {
     label: "Guest Bookings",

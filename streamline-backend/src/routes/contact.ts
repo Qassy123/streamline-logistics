@@ -1,70 +1,16 @@
 import { Router } from "express";
-import { emailLayout, sendEmail } from "../lib/email";
-
+import { z } from "zod";
+import { prisma } from "../lib/prisma";
 const router = Router();
-
+const enquiry = z.object({ name: z.string().trim().min(1).max(200), email: z.string().trim().email().max(254),
+ phone: z.string().trim().max(100).optional(), service: z.string().trim().max(200).optional(),
+ pickup: z.string().trim().max(500).optional(), delivery: z.string().trim().max(500).optional(), message: z.string().trim().min(1).max(10000) });
 router.post("/", async (req, res) => {
+  const parsed = enquiry.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ success: false, message: "Enter your name, a valid email address and enquiry message." });
   try {
-    const { name, email, phone, service, pickup, delivery, message } = req.body;
-
-    if (!name || !email || !message) {
-      return res.status(400).json({
-        success: false,
-        message: "Name, email and message are required.",
-      });
-    }
-
-    await sendEmail({
-      to: "info@streamlinelogisticsgroup.co.uk",
-      replyTo: email,
-      subject: `New enquiry from ${name}`,
-      html: emailLayout(
-        "New Website Enquiry",
-        `
-          <p><strong>Name:</strong> ${name}</p>
-          <p><strong>Email:</strong> ${email}</p>
-          <p><strong>Phone:</strong> ${phone || "Not provided"}</p>
-          <p><strong>Service:</strong> ${service || "Not provided"}</p>
-          <p><strong>Pickup:</strong> ${pickup || "Not provided"}</p>
-          <p><strong>Delivery:</strong> ${delivery || "Not provided"}</p>
-          <h3>Message</h3>
-          <p>${message}</p>
-        `,
-      ),
-    });
-
-    await sendEmail({
-      to: email,
-      subject: "We've received your enquiry",
-      html: emailLayout(
-        "We've received your enquiry",
-        `
-          <p>Hi ${name},</p>
-          <p>Thanks for contacting Streamline Logistics Group.</p>
-          <p>We've received your enquiry and one of our team will contact you shortly.</p>
-          <p><strong>Your enquiry details:</strong></p>
-          <p>
-            Service: ${service || "Not provided"}<br/>
-            Pickup: ${pickup || "Not provided"}<br/>
-            Delivery: ${delivery || "Not provided"}
-          </p>
-          <p>Kind regards,<br/>Streamline Logistics Group</p>
-        `,
-      ),
-    });
-
-    res.json({
-      success: true,
-      message: "Email sent successfully",
-    });
-  } catch (err) {
-    console.error("Contact email error:", err);
-
-    res.status(500).json({
-      success: false,
-      message: "Server error",
-    });
-  }
+    await prisma.contactEnquiry.create({ data: parsed.data });
+    res.json({ success: true, message: "Your enquiry has been received. Our team will contact you." });
+  } catch { res.status(503).json({ success: false, message: "Unable to save your enquiry. Please retry or call our team." }); }
 });
-
 export default router;

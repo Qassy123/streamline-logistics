@@ -125,6 +125,7 @@ export async function sendCustomerBookingConfirmedEmail(booking: BookingEmailInp
   const customerEmail = getCustomerEmail(booking);
   if (!customerEmail) { console.warn("Customer booking email skipped: missing customer email"); return; }
   await bookingEmailOnce(booking.id,"BOOKING_CONFIRMATION",customerEmail,`Booking confirmed - ${booking.reference}`,()=>sendEmail({
+    intent: "BOOKING_CONFIRMED",
     to: customerEmail,
     idempotencyKey:`booking-${booking.id}-booking_confirmation`,
     department: "bookings",
@@ -147,6 +148,7 @@ export async function sendCustomerPaymentSuccessfulEmail(booking: BookingEmailIn
   if(!invoice)throw Error("A paid invoice is required before sending the payment-received email.");
   const pdf=await renderInvoicePdf(invoice);
   await bookingEmailOnce(booking.id,"PAYMENT_RECEIVED",customerEmail,`Payment received - ${booking.reference}`,()=>sendEmail({
+    intent: "BOOKING_PAID",
     to: customerEmail,
     attachments:[{filename:`invoice-${invoice.invoiceNumber}.pdf`,content:pdf}],
     idempotencyKey:`booking-${booking.id}-payment_received`,
@@ -165,6 +167,7 @@ export async function sendCustomerPaymentSuccessfulEmail(booking: BookingEmailIn
 
 export async function sendAdminNewPaidBookingEmail(booking: BookingEmailInput) {
   await sendEmail({
+    intent: "BOOKING_PAID",
     to: "operations@streamlinelogisticsgroup.co.uk",
     department: "operations",
     subject: `New paid booking - ${booking.reference}`,
