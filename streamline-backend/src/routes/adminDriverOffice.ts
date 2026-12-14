@@ -220,7 +220,10 @@ router.get("/candidates/:id", route(async (req, res) => {
     const v = d.vehicle;
     if (!v || (!isCommercial(b) && category && v.vehicleType !== category) || !licensedFor(profileGroups(d.officeProfile, d.licenceType || ""), v.vehicleType)) continue;
     const rows = await readFleetAvailability(prisma, { startsAt, endsAt: capacityUntil, vehicleId: v.id, bookingId: b.id, quoteId: b.quoteId || undefined, driverId: d.id, purpose: "BOOKING" });
-    if (rows[0]?.available) candidates.push({ driverId: d.id, driverName: d.name, vehicleId: v.id, registration: v.registration, category: v.vehicleType });
+    if (rows[0]?.available) {
+      const review = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `HOURS_REVIEW:${d.id}:${ukDateKey(startsAt)}` }, select: { id: true } });
+      candidates.push({ driverId: d.id, driverName: d.name, vehicleId: v.id, registration: v.registration, category: v.vehicleType, hoursStatus: review ? "History reviewed · route check required" : "Needs manager hours review" });
+    }
   }
   res.json({ candidates, requiredCategory: category, startsAt, endsAt });
 }));

@@ -1,3 +1,4 @@
+import { assertSignedPreUse } from "./dutySafety";
 import { deliveryProofGroups, deliveryProofMissing } from "./deliveryProof";
 export { deliveryProofGroups, deliveryProofMissing } from "./deliveryProof";
 import { requireUploaded } from "./operationalEvidence";
@@ -43,7 +44,7 @@ function object(value: unknown): Record<string, unknown> {
     ? value as Record<string, unknown> : {};
 }
 
-function drops(value: unknown): unknown[] {
+export function drops(value: unknown): unknown[] {
   if (typeof value === "string") {
     try { return drops(JSON.parse(value)); } catch { return []; }
   }
@@ -55,7 +56,7 @@ function drops(value: unknown): unknown[] {
   return [];
 }
 
-function dropAddress(value: unknown) {
+export function dropAddress(value: unknown) {
   if (typeof value === "string") return text(value);
   const data = object(value);
   for (const key of ["address", "fullAddress", "dropAddress", "deliveryAddress", "location", "formattedAddress"]) {
@@ -333,6 +334,10 @@ export async function performDriverAction(input: {
       if (!next && !(booking.commercialAllocation && input.action === "START")) throw new DriverPortalError(409, "There are no remaining stops.");
       if (input.action === "START") {
         if (booking.driverJourneyStartedAt) throw new DriverPortalError(409, "This journey has already started.");
+        const shift = await tx.driverShift.findFirst({ where: { driverId: driver.id, endedAt: null } });
+        await assertSignedPreUse(tx, driver.id, booking.vehicleId || "", message => new DriverPortalError(409, message));
+        const signed = shift && await tx.driverOfficeRecord.findUnique({ where: { recordKey: `DUTY_TIMESHEET:${driver.id}:${ukDateKey(shift.startedAt)}` } });
+        if (!(signed?.payload as { startSignature?: string } | undefined)?.startSignature) throw new DriverPortalError(409, "Sign the start of your timesheet in Your work before starting this job.");
         if (!booking.vehicleId || !driver.vehicleId || driver.vehicleId !== booking.vehicleId || !booking.vehicle?.active) {
           throw new DriverPortalError(409, "Dispatch must assign this job and its van to you through Admin Drivers.");
         }
@@ -354,6 +359,8 @@ export async function performDriverAction(input: {
         if (!next || next.id !== input.stopId) throw new DriverPortalError(409, "Complete the current stop before continuing.");
         if (next.evidence?.reviewStatus === DriverReviewStatus.PENDING) throw new DriverPortalError(409, "Dispatch is reviewing this delivery exception.");
         if (input.action === "EN_ROUTE") {
+          if (!booking.vehicleId) throw new DriverPortalError(409, "Assign a vehicle before travelling.");
+          await assertSignedPreUse(tx, driver.id, booking.vehicleId, message => new DriverPortalError(409, message));
           if (next.status !== DriverStopStatus.PENDING) throw new DriverPortalError(409, "This stop has already started.");
           await tx.driverStop.update({ where: { id: next.id }, data: { status: DriverStopStatus.EN_ROUTE, enRouteAt: new Date() } });
           title = `${next.label} en route`;

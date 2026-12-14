@@ -118,6 +118,7 @@ function shift(id, day, hours, status, actualMiles, guaranteed = true, decision 
     driver: { findUnique: async () => null },
   };
   load("streamline-backend/src/routes/adminDrivers.ts", {
+    "../lib/dutyPlanning": {},
     express: { Router: () => router },
     "../lib/prisma": { prisma: dispatchDb },
     "../lib/driverPortal": { DriverPortalError: PortalError, text: value => typeof value === "string" ? value.trim() : "",

@@ -1,6 +1,7 @@
 import { BookingStatus, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { DriverPortalError, reconcileDriverActivity, requestId } from "./driverPortal";
+import { assertSignedPreUse } from "./dutySafety";
 
 export const activityKinds = ["WORK", "DRIVING", "OTHER_WORK", "BREAK", "REST", "POA"] as const;
 export type ActivityKind = typeof activityKinds[number];
@@ -31,7 +32,11 @@ export async function changeAttendance(tx: Tx, driverId: string, action: Attenda
   if (!driver.active || driver.status !== "ACTIVE") throw new DriverPortalError(401, "Driver account is inactive.");
   const shift = await tx.driverShift.findFirst({ where: { driverId, endedAt: null }, include: shiftInclude });
   const now = new Date();
-  const activeJob = await tx.booking.findFirst({ where: { driverId, status: BookingStatus.IN_PROGRESS }, select: { reference: true } });
+  if (action === "ACTIVITY" && kind === "DRIVING") {
+    if (!driver.vehicleId) throw new DriverPortalError(409, "Assign a vehicle before recording driving.");
+    await assertSignedPreUse(tx, driverId, driver.vehicleId, message => new DriverPortalError(409, message));
+  }
+  const activeJob = await tx.booking.findFirst({ where: { driverId, status: BookingStatus.IN_PROGRESS, driverCompletionReportedAt: null }, select: { reference: true } });
   if (action === "CLOCK_IN") {
     if (shift) throw new DriverPortalError(409, "You are already clocked in. Refresh to view your shift.");
     await tx.driverShift.create({ data: { driverId, vehicleAtStartId: driver.vehicleId, startedAt: now,

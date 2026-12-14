@@ -18,5 +18,6 @@ export function profileGroups(profile: unknown, legacy = "") {
 export function licensedFor(groups: string[], category: string) {
   const value = category.toLowerCase();
   const required = /class\s*1|c\+e|artic/.test(value) ? "CE" : /class\s*2|rigid/.test(value) ? "C" : /7[.,]5|7\.5|c1/.test(value) ? "C1" : /van|car/.test(value) ? "B" : "";
-  return required !== "" && (groups.includes(required) || groups.includes("CE"));
+  const entitlements: Record<string, string[]> = { B: ["B", "C1", "C", "CE"], C1: ["C1", "C", "CE"], C: ["C", "CE"], CE: ["CE"] };
+  return required !== "" && entitlements[required].some(group => groups.includes(group));
 }

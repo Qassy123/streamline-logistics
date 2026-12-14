@@ -1,5 +1,6 @@
 import { routeSheet } from "../lib/operationalSheets";
 import { inspectionItems, inspectionPayload } from "../lib/vehicleHandovers";
+import { checkList } from "../lib/dutyForms";
 import { requireUploaded, storeEvidence } from "../lib/operationalEvidence";
 import { legacyDuty } from "../lib/driverAttendance";
 import express from "express";
@@ -206,7 +207,7 @@ router.get("/vehicle", driverRoute(async (_req, res, driver) => {
   res.json({ driver: safeDriver(driver), vehicle: vehicle ? {
     id: vehicle.id, name: vehicle.name, registration: vehicle.registration, vehicleType: vehicle.vehicleType,
     active: vehicle.active, mileage: vehicle.mileage, make: vehicle.make, model: vehicle.model,
-  } : null, checkItems, checks,
+  } : null, checkItems, checkList: checkList(vehicle?.vehicleType || ""), checks,
   unresolvedDefects: unresolvedDefects.map(check => ({ id: check.id, items: check.items, notes: check.notes,
     unsafeToDrive: check.unsafeToDrive, createdAt: check.createdAt, acknowledgedAt: check.acknowledgedAt,
     dispatchResponse: check.dispatchResponse })), today: ukDateKey() });
@@ -218,6 +219,7 @@ router.post("/vehicle/checks", driverRoute(async (req, res, driver) => {
   const capturedAt = capturedDate(req.body?.capturedAt);
   const payload = inspectionPayload(req.body || {}, driver.vehicle?.vehicleType);
   const { items: validatedItems, hasDefect, severity, unsafeToDrive, notes } = payload;
+  if (req.body.checklistVersion === 3) { validatedItems._SIGNED_BY = driver.name; validatedItems._SIGNED_AT = new Date().toISOString(); validatedItems._CATEGORY = driver.vehicle?.vehicleType || ""; }
   const odometer = req.body?.odometer == null || req.body.odometer === "" ? null : Number(req.body.odometer);
   if (odometer != null && (!Number.isInteger(odometer) || odometer < 0 || odometer > 10_000_000)) throw new DriverPortalError(400, "Enter a valid mileage.");
   if (req.body?.photoUrls != null && (!Array.isArray(req.body.photoUrls) || req.body.photoUrls.length > 8)) {
@@ -230,6 +232,10 @@ router.post("/vehicle/checks", driverRoute(async (req, res, driver) => {
     const current = await tx.driver.findUnique({ where: { id: driver.id }, include: { vehicle: true } });
     if (!current?.active || current.vehicleId !== vehicleId || !current.vehicle?.active) {
       throw new DriverPortalError(409, "This van is no longer assigned to you. Refresh before submitting the check.");
+    }
+    if (req.body.checklistVersion === 3) {
+      if (current.vehicle.vehicleType !== driver.vehicle?.vehicleType) throw new DriverPortalError(409, "Vehicle category changed. Reload the correct checklist.");
+      if (!await tx.driverShift.findFirst({ where: { driverId: driver.id, endedAt: null } })) throw new DriverPortalError(409, "Clock in on Your work before completing the pre-use check.");
     }
     const previous = await tx.driverVehicleCheck.findUnique({ where: { driverId_requestId: { driverId: driver.id, requestId: id } } });
     if (previous) {

@@ -1,3 +1,4 @@
+import { approvePreparedDuty, storeDuty } from "../lib/dutyPlanning";
 import { jsonValue, licensedFor, profileGroups } from "../lib/driverOfficeRules";
 import { routeSheet } from "../lib/operationalSheets";
 import { dispatchCategoryFilter } from "../lib/dispatchCategoryFilter";
@@ -7,6 +8,7 @@ import { BookingStatus, DriverStatus, Prisma, ReservationStatus, VehicleStatus }
 import { prisma } from "../lib/prisma";
 import {
   DriverPortalError, driverJobInclude, ensureDriverStops, reconcileDriverActivity,
+  drops, dropAddress,
   requestId, reviewStopEvidence, text, ukDateKey, withBookingLock,
 } from "../lib/driverPortal";
 
@@ -275,6 +277,22 @@ export const assignDriverJob = route(async (req, res) => {
     if (warnings.length && (req.body?.complianceOverride !== true || !text(req.body?.complianceOverrideReason))) {
       throw new DriverPortalError(409, `${warnings.join(", ")} compliance warning. Check the fleet records and record an explicit override reason if authorised.`);
     }
+    const dutyPlan = await approvePreparedDuty(tx, driverId, bookingId, vehicleId, req.body?.dutyPreviewId, req.body?.safeBreaks, res.locals.fleetActor?.label || "Admin");
+    const bookingRows = dutyPlan.rows.filter(r => r.bookingId === bookingId);
+    if (!bookingRows.length) throw new DriverPortalError(409, "Booking is missing from the prepared duty.");
+    const plannedBookingStart = new Date(bookingRows[0].startsAt), plannedBookingEnd = new Date(bookingRows[bookingRows.length - 1].endsAt);
+    if (start > plannedBookingStart || end < plannedBookingEnd) throw new DriverPortalError(409, "The assignment window must cover the calculated journey, stop work and breaks. Recalculate before confirming.");
+    for (const planned of dutyPlan.bookingVersions.filter(b => b.id !== bookingId)) {
+      const other = await tx.booking.findUniqueOrThrow({ where: { id: planned.id } });
+      if (other.driverId !== driverId) throw new DriverPortalError(409, "Another duty assignment changed. Recalculate the route.");
+      if (["COMPLETED", "CANCELLED", "EXPIRED"].includes(other.status)) continue;
+      const rows = dutyPlan.rows.filter(r => r.bookingId === other.id); if (!rows.length) continue;
+      const from = other.driverJourneyStartedAt && other.estimatedStartTime ? other.estimatedStartTime : new Date(rows[0].startsAt), until = new Date(rows[rows.length - 1].endsAt);
+      if (+from === Number(other.estimatedStartTime) && +until === Number(other.estimatedEndTime)) continue;
+      await assertPlan(tx, { bookingId: other.id, quoteId: other.quoteId, driverId, vehicleId: other.vehicleId!, startsAt: from, endsAt: other.commercialAllocation ? new Date(+until + 3 * 3600000) : until });
+      await tx.booking.update({ where: { id: other.id }, data: { estimatedStartTime: from, estimatedEndTime: until, vehicleAvailableAt: other.commercialAllocation ? new Date(+until + 3 * 3600000) : until } });
+      await tx.vehicleReservation.updateMany({ where: { bookingId: other.id, status: "CONFIRMED" }, data: { reservedFrom: from, reservedUntil: until } });
+    }
     await assertPlan(tx, { bookingId: booking.id, quoteId: booking.quoteId, driverId, vehicleId, startsAt: start, endsAt: booking.commercialAllocation ? new Date(+end + 3 * 3600000) : end });
     const overlaps = conflicts(start, end);
     const [driverConflict, vehicleConflict, reservationConflict] = await Promise.all([
@@ -302,6 +320,14 @@ export const assignDriverJob = route(async (req, res) => {
     // A fresh manual assignment snapshots the latest unstarted route. Never delete progressed stops or evidence.
     if (booking.driverStops.length) await tx.driverStop.deleteMany({ where: { bookingId: booking.id } });
     await ensureDriverStops(tx, { ...assigned, driverStops: [] });
+    const commercialStops = booking.commercialAllocation ? dutyPlan.config.routeStops[bookingId] || [booking.collectionAddress, ...drops(booking.extraDrops ?? booking.quote?.extraDrops).map(dropAddress), booking.deliveryAddress,
+      ...((booking.returnAddress || booking.quote?.returnAddress || /return|round|two[- ]way/i.test(booking.journeyType || booking.quote?.journeyType || "")) ? [booking.returnAddress || booking.quote?.returnAddress || booking.collectionAddress] : [])].filter(Boolean).map((address, i) => ({ address, label: i ? `Delivery ${i}` : "Collection", minutes: 0 })) : undefined;
+    if (booking.commercialAllocation && commercialStops) {
+      await tx.driverStop.createMany({ data: commercialStops.map((s, i) => ({ bookingId, stopKey: i === 0 ? "collection" : `delivery-${i}`, sequence: i + 1, type: i === 0 ? "COLLECTION" as const : "DELIVERY" as const, label: s.label, address: s.address })) });
+    }
+    const freshStops = await tx.driverStop.findMany({ where: { bookingId }, orderBy: { sequence: "asc" } });
+    for (const row of dutyPlan.rows.filter(r => r.bookingId === bookingId && r.kind === "OTHER_WORK")) row.stopId = freshStops.find(s => s.address === row.address)?.id;
+    await storeDuty(tx, dutyPlan, res.locals.fleetActor?.id || "ADMIN");
     await audit(tx, "DRIVER_JOB_ASSIGNED", "Booking", booking.id,
       { driverId: booking.driverId, vehicleId: booking.vehicleId },
       { driverId, vehicleId, requestId: retryId, start: start.toISOString(), end: end.toISOString(), complianceOverrideReason: text(req.body?.complianceOverrideReason) },

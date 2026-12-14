@@ -27,7 +27,10 @@ export async function routeSheetData(driverId:string,date?:string){
  return {driver,day,rows};
 }
 export async function routeSheet(driverId:string,date?:string){
- const {driver,day,rows}=await routeSheetData(driverId,date);
+ const day=date||ukDateKey(new Date());
+ const {readDuty}=await import("./dutyPlanning");const approved=await readDuty(driverId,day);
+ if(approved.plan){const {routeFormPdf}=await import("./dutyForms");return pdfResult(`${driverId}-${day}-route-sheet.pdf`,await routeFormPdf(approved.plan,approved,(approved.fields||{})as Record<string,string>));}
+ const {driver,rows}=await routeSheetData(driverId,date);
  const pdf=await sheetPdf(`Route sheet - ${driver.name}`,`${day} | Generated ${sheetTime(new Date())}. Times are estimates; arrival excludes loading and waiting.`,rows);
  return pdfResult(`${driver.name}-${day}-route-sheet.pdf`,pdf);
 }

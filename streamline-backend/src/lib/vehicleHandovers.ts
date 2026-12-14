@@ -3,6 +3,7 @@ import { prisma } from "./prisma";
 import { capturedDate, DriverPortalError, requestId, text, ukDateKey } from "./driverPortal";
 import { fleetTransaction, type FleetActor, vanCategories } from "./fleetOperations";
 import { requireUploaded } from "./operationalEvidence";
+import { checkList, signature } from "./dutyForms";
 
 export const inspectionItems = ["TYRES","LIGHTS","MIRRORS","WINDSCREEN_WIPERS","BRAKES","STEERING","FLUIDS","BODYWORK","DOORS","LOAD_AREA","LOAD_SECURITY","TAIL_LIFT","OTHER_SAFETY"] as const;
 export const optionalInspectionItems = ["TAIL_LIFT","OTHER_SAFETY"];
@@ -10,15 +11,24 @@ export function inspectionPayload(body: Record<string, unknown>, vehicleType?: s
   const raw = body.items;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new DriverPortalError(400, "Complete every inspection item.");
   const items: Record<string,string> = {};
-  const required = body.checklistVersion === 2 ? inspectionItems : ["TYRES","LIGHTS","BRAKES","MIRRORS","FLUIDS","LOAD_SECURITY","BODYWORK"];
+  const formItems = body.checklistVersion === 3 ? checkList(vehicleType || "") : null;
+  const required = formItems ? formItems.map(i => i.key) : body.checklistVersion === 2 ? inspectionItems : ["TYRES","LIGHTS","BRAKES","MIRRORS","FLUIDS","LOAD_SECURITY","BODYWORK"];
   for (const key of required) {
     const value = (raw as Record<string,unknown>)[key];
-    if (!["PASS","DEFECT",...(optionalInspectionItems.includes(key) && !(key==="TAIL_LIFT" && vehicleType==="Luton Tail Lift Van") ? ["NA"] : [])].includes(String(value))) throw new DriverPortalError(400, `Complete ${key.replace(/_/g," ").toLowerCase()}.`);
+    const optional = formItems ? formItems.find(i => i.key === key)?.optional : optionalInspectionItems.includes(key) && !(key==="TAIL_LIFT" && vehicleType==="Luton Tail Lift Van");
+    if (!["PASS","DEFECT",...(optional ? ["NA"] : [])].includes(String(value))) throw new DriverPortalError(400, `Complete ${key.replace(/_/g," ").toLowerCase()}.`);
     items[key] = String(value);
+  }
+  if (formItems) {
+    if (body.declaration !== true) throw new DriverPortalError(400, "Confirm that all equipment was checked and defects reported.");
+    items._SIGNATURE = signature(body.signature);
+    items._DEFECT_REFERENCE = text(body.defectReference, 200);
+    items._CHECKLIST = "3";
   }
   if (typeof body.unsafeToDrive !== "boolean") throw new DriverPortalError(400, "Confirm whether the van is safe to drive.");
   const hasDefect = Object.values(items).includes("DEFECT") || body.unsafeToDrive;
-  const severity = hasDefect ? text(body.severity,20) || (body.unsafeToDrive ? "SAFETY_CRITICAL" : "MINOR") : "NONE";
+  const critical = !!formItems && ["HORN_BRAKES_ALARMS", "TYRES", "WHEELS", "LOAD_SECURITY", "AIR_BRAKES", "COUPLING", "TRAILER_LINES", "TRAILER_CHECK", "TAIL_LIFT_SAFETY"].some(key => items[key] === "DEFECT");
+  const severity = critical ? "SAFETY_CRITICAL" : hasDefect ? text(body.severity,20) || (body.unsafeToDrive ? "SAFETY_CRITICAL" : "MINOR") : "NONE";
   if (hasDefect && !["MINOR","MAJOR","SAFETY_CRITICAL"].includes(severity)) throw new DriverPortalError(400, "Choose defect severity.");
   const unsafeToDrive = !!body.unsafeToDrive || severity === "SAFETY_CRITICAL";
   const notes = text(body.notes,4000);
@@ -83,7 +93,7 @@ export async function returnVehicle(driverId:string,id:string,body:Record<string
     if(row.version!==Number(body.version))throw new DriverPortalError(409,"This handover changed. Refresh before returning the van.");
     if(endingMileage<row.startingMileage)throw new DriverPortalError(400,"Return mileage cannot be lower than starting mileage.");
     if(capturedAt && capturedAt < (row.capturedAt||row.takenAt))throw new DriverPortalError(400,"Return capture time cannot be before possession.");
-    if(await tx.booking.findFirst({where:{driverId,vehicleId:row.vehicleId,status:"IN_PROGRESS"}}))throw new DriverPortalError(409,"Complete the active delivery or ask dispatch to reassign it before returning the van.");
+    if(await tx.booking.findFirst({where:{driverId,vehicleId:row.vehicleId,status:"IN_PROGRESS",driverCompletionReportedAt:null}}))throw new DriverPortalError(409,"Complete the active delivery or ask dispatch to reassign it before returning the van.");
     await requireUploaded(tx,photoUrls,{driverId,vehicleId:row.vehicleId,purpose:"RETURN",handoverId:id,recordRequestId:retry});
     const updated=await tx.vehicleHandover.update({where:{id},data:{status:"RETURNED",version:{increment:1},returnRequestId:retry,returnedAt:new Date(),returnCapturedAt:capturedAt,endingMileage,returnCondition,returnPhotoUrls:photoUrls,newDamage:newDamage||null,incidents:[incidents,defects&&`Defects: ${defects}`].filter(Boolean).join("\n")||null,returnFuelLevel:fuel(body.fuelLevel),returnNotes:notes||null,returnedBy:row.driverNameSnapshot}});
     const van=await tx.vehicle.findUnique({where:{id:row.vehicleId}});

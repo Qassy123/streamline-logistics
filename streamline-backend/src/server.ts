@@ -1,3 +1,4 @@
+import { adminDutyRouter, driverDutyRouter } from "./routes/dutyPlanning";
 import adminEmailRoutes from "./routes/adminEmails";
 import { processTradeDecisionEmails } from "./lib/tradeDecisionEmail";
 import adminDriverOfficeRoutes from "./routes/adminDriverOffice";
@@ -91,6 +92,7 @@ app.use("/api/invoices", invoiceRoutes);
    Driver Routes
 ---------------------------------- */
 
+app.use("/api/driver/duty", driverDutyRouter);
 app.use("/api/driver/shifts", driverShiftRoutes);
 app.use("/api/admin/fleet-operations", fleetOperationsRoutes);
 app.use("/api/recovery", accountRecoveryRoutes);
@@ -105,6 +107,7 @@ app.use("/api/driver/pod", driverPodRoutes);
 ---------------------------------- */
 
 app.use("/api/admin/emails", adminEmailRoutes);
+app.use("/api/admin/drivers/office/duty", adminDutyRouter);
 app.use("/api/admin/drivers/office", adminDriverOfficeRoutes);
 app.use("/api/admin/drivers", adminDriverRoutes);
 app.use("/api/admin/assistant", adminAssistantRoutes);

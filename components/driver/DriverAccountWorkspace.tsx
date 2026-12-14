@@ -1,4 +1,5 @@
 "use client";
+import DriverDutyWorkspace from "./DriverDutyWorkspace";
 import { useEffect, useState } from "react";
 import { useDriverPortal } from "./DriverPortalShell";
 const panel = "rounded-2xl border border-slate-200 bg-white p-5";
@@ -14,5 +15,5 @@ export function DriverTimesheetsWorkspace() {
   const { request } = useDriverPortal();
   const [records, setRecords] = useState<{ id: string; payload: { week: string; submitted: boolean; totals: { totalHours: number; gross: number } } }[]>([]), [error, setError] = useState("");
   useEffect(() => { const abort = new AbortController(); void request<{ records: typeof records }>("/api/driver/jobs/office-timesheets", { signal: abort.signal }).then(r => setRecords(r.records)).catch(e => { if (!abort.signal.aborted) setError(e.message); }); return () => abort.abort(); }, [request]);
-  return <div className="space-y-4"><header className={panel}><h1 className="text-2xl font-bold text-[#071D49]">Your timesheets</h1><p className="mt-2 text-sm">Weekly hours recorded by the office. Contact dispatch if a time needs correcting.</p></header>{error && <p role="alert">{error}</p>}{records.map(r => <article key={r.id} className={panel}><h2 className="font-bold">Week commencing {r.payload.week}</h2><p className="mt-2">{r.payload.totals.totalHours.toFixed(2)} hours · {r.payload.submitted ? "Submitted" : "Draft"}</p><p className="mt-2 text-sm">Gross earnings estimate £{r.payload.totals.gross.toFixed(2)}</p></article>)}{!records.length && <p className={panel}>No weekly timesheets recorded yet.</p>}<p className="text-sm text-slate-600">Official payslips will be available after the company’s payroll service is connected.</p></div>;
+  return <div className="space-y-4"><header className={panel}><h1 className="text-2xl font-bold text-[#071D49]">Your timesheets</h1><p className="mt-2 text-sm">Weekly hours recorded by the office. Contact dispatch if a time needs correcting.</p></header><DriverDutyWorkspace history />{error && <p role="alert">{error}</p>}{records.map(r => <article key={r.id} className={panel}><h2 className="font-bold">Week commencing {r.payload.week}</h2><p className="mt-2">{r.payload.totals.totalHours.toFixed(2)} hours · {r.payload.submitted ? "Submitted" : "Draft"}</p><p className="mt-2 text-sm">Gross earnings estimate £{r.payload.totals.gross.toFixed(2)}</p></article>)}{!records.length && <p className={panel}>No weekly timesheets recorded yet.</p>}<p className="text-sm text-slate-600">Official payslips will be available after the company’s payroll service is connected.</p></div>;
 }

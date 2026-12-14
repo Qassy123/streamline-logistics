@@ -11,7 +11,8 @@ const fresh=()=>({id:'booking1',reference:'SL-TEST',driverId:'driver1',vehicleId
   driverStops:[],driverIncidents:[],trackingEvents:[],actions:[],driver:{id:'driver1',active:true,vehicleId:'van1',portalOnDuty:true}});
 function findAction(where){return state.actions.find(a=>a.driverId===where.driverId_requestId.driverId&&a.requestId===where.driverId_requestId.requestId)||null;}
 const tx={
- driverShift:{findFirst:async()=>state.shiftMissing?null:{activities:[{kind:state.onBreak?"BREAK":"WORK"}]}},
+ driverOfficeRecord:{findUnique:async()=>({payload:{startSignature:'signed'}})},
+ driverShift:{findFirst:async()=>state.shiftMissing?null:{startedAt:new Date(),activities:[{kind:state.onBreak?"BREAK":"WORK"}]}},
  $queryRaw:async()=>[],$executeRaw:async()=>0,
  booking:{findFirst:async({where})=>where.id===state.id&&where.driverId===state.driverId?state:null,
    findUnique:async()=>state,update:async({data})=>Object.assign(state,data),count:async()=>state.status==='IN_PROGRESS'?1:0},
@@ -32,7 +33,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(root+'/streamline-backend/
 const moduleObj={exports:{}};
 const source=fs.readFileSync(root+'/streamline-backend/src/lib/driverPortal.ts','utf8');
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
-vm.runInNewContext(js,{module:moduleObj,exports:moduleObj.exports,require:p=>p==='./deliveryProof'?proofModule.exports:p==='./operationalEvidence'?{requireUploaded:async()=>{}}:p==='./prisma'?{prisma}:p==='@prisma/client'?enums:require(p),
+vm.runInNewContext(js,{module:moduleObj,exports:moduleObj.exports,require:p=>p==='./dutySafety'?{assertSignedPreUse:async()=>{}}:p==='./deliveryProof'?proofModule.exports:p==='./operationalEvidence'?{requireUploaded:async()=>{}}:p==='./prisma'?{prisma}:p==='@prisma/client'?enums:require(p),
   process:{env:{CLOUDINARY_CLOUD_NAME:'test-cloud'}},Date,URL,Intl,console});
 const portal=moduleObj.exports;
 let count=0;
