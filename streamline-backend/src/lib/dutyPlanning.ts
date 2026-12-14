@@ -19,14 +19,18 @@ export const hoursReviewSchema = z.object({
   referenceWeeks: z.union([z.literal(17), z.literal(26)]), referenceWorkMinutes: minutes, referenceRemainingMinutes: minutes,
   referenceFrom: iso, referenceUntil: iso, optOut48: z.boolean(), tenHourDaysUsed: z.number().int().min(0).max(2), allowTenHourDriving: z.boolean(),
   nightAgreementLimitMinutes: z.number().int().min(600).max(900).nullable(), agreementReference: z.string().max(1000),
-  historyConfirmed: z.literal(true), externalWorkConfirmed: z.literal(true), restCompensationConfirmed: z.literal(true), notes: z.string().min(10).max(4000),
+  historyConfirmed: z.boolean().refine(v => v, "Confirm that the driver's prior work, driving and rest history has been checked."),
+  externalWorkConfirmed: z.boolean().refine(v => v, "Confirm that work for other employers and leave adjustments have been included."),
+  restCompensationConfirmed: z.boolean().refine(v => v, "Confirm that weekly rest and any compensation have been checked."),
+  notes: z.string().min(10, "Add a short review note explaining which records were checked (at least 10 characters).").max(4000),
   externalWorkJson: z.string().max(20000).default("[]").refine(s => { try { return externalIntervals.safeParse(JSON.parse(s || "[]")).success; } catch { return false; } }, "Enter external work as an array of ISO startsAt/endsAt intervals, or [] if none."),
 });
 export const externalIntervals = z.array(z.object({ startsAt: iso, endsAt: iso }).refine(s => Date.parse(s.endsAt) > Date.parse(s.startsAt), "External work must have a positive duration.")).max(100);
 export const dutyConfigSchema = z.object({
   origin: z.string().min(5).max(500), returnAddress: z.string().max(500), checkMinutes: z.number().int().min(10).max(120),
+  originConfirmed: z.boolean().default(false),
   loadingMinutes: z.number().int().min(1).max(240), unloadingMinutes: z.number().int().min(1).max(240), paperworkMinutes: z.number().int().min(1).max(120),
-  regionConfirmed: z.literal(true), standardSingleDriver: z.literal(true),
+  regionConfirmed: z.boolean(), standardSingleDriver: z.boolean(),
   vehicleWeightKg: z.number().int().min(500).max(60000), trailerWeightKg: z.number().int().min(0).max(60000), zeroEmission: z.boolean(),
   heightCm: z.number().min(100).max(600), widthCm: z.number().min(100).max(400), lengthCm: z.number().min(100).max(3000),
   journeyBufferPercent: z.number().int().min(0).max(100).default(15),
@@ -68,7 +72,7 @@ export async function dutyContext(db: Prisma.TransactionClient | typeof prisma, 
   const fingerprint = hash({ driver: [driver.id, driver.vehicleId, driver.active, driver.status, driver.portalOnDuty, driver.licenceType, driver.licenceExpiryDate, driver.officeProfile, driver.vehicle?.updatedAt], review: [review?.revision, review?.payload], jobs, overlaps, shifts, priorShifts, otherPlans: otherPlans.map(p => [p.id, p.revision]) });
   return { driver, review, jobs, shifts, priorShifts, overlaps, existing, otherPlans, fingerprint };
 }
-async function journey(from: string, to: string, config: DutyConfig, departure: string) {
+export async function journey(from: string, to: string, config: DutyConfig, departure: string) {
   if (from.trim().toLowerCase() === to.trim().toLowerCase()) return { minutes: 0, miles: 0, routing: "same site" };
   const points = await Promise.all([from, to].map(address => geocodeGoogleAddress(address, "Duty route address")));
   const heavy = config.vehicleWeightKg + config.trailerWeightKg > 3500 || config.heightCm > 250;
@@ -86,12 +90,13 @@ async function journey(from: string, to: string, config: DutyConfig, departure: 
   if (!sections?.length || sections.some(s => !s.summary || !Number.isFinite(s.summary.duration) || s.notices?.length)) throw new DriverPortalError(409, "Routing returned restrictions or incomplete information. Office route review required.");
   return { minutes: Math.ceil(sections.reduce((n, s) => n + s.summary.duration, 0) / 60), miles: sections.reduce((n, s) => n + s.summary.length, 0) / 1609.344, routing: "HERE truck routing" };
 }
-export async function prepareDuty(driverId: string, day: string, candidateId: string | undefined, configInput: unknown) {
+export async function prepareDuty(driverId: string, day: string, candidateId: string | undefined, configInput: unknown, draftReview?: HoursReview) {
   const config = dutyConfigSchema.parse(configInput), context = await dutyContext(prisma, driverId, day, candidateId);
-  if (!context.review) throw new DriverPortalError(409, "Save the manager's hours/history review for this driver and duty date first.");
-  const review = { ...(context.review.payload as unknown as HoursReview) };
+  if (!context.review && !draftReview) throw new DriverPortalError(409, "Save the manager's hours/history review for this driver and duty date first.");
+  const review = { ...(context.review?.payload as unknown as HoursReview || draftReview!) };
+  if (!context.review) { review.historyConfirmed = false; review.externalWorkConfirmed = false; review.restCompensationConfirmed = false; delete review.reviewedBy; }
   const before = Date.parse(review.dutyStart);
-  const external = externalIntervals.parse(JSON.parse((context.review.payload as { externalWorkJson?: string }).externalWorkJson || "[]"));
+  const external = externalIntervals.parse(JSON.parse((context.review?.payload as { externalWorkJson?: string } | undefined)?.externalWorkJson || "[]"));
   if (external.some(s => Date.parse(s.endsAt) > before || Date.parse(s.startsAt) < before - 86400000)) throw new DriverPortalError(409, "External work intervals must describe the 24 hours before the duty starts.");
   review.priorWorkIntervals = [...external, ...context.priorShifts.flatMap(s => s.activities.filter(a => ["WORK", "DRIVING", "OTHER_WORK"].includes(a.kind) && +a.startedAt < before && (!a.endedAt || +a.endedAt > before - 86400000)).map(a => ({ startsAt: new Date(Math.max(+a.startedAt, before - 86400000)).toISOString(), endsAt: new Date(Math.min(a.endedAt ? +a.endedAt : Date.now(), before)).toISOString() })))];
   if (ukDateKey(new Date(review.dutyStart)) !== day) throw new DriverPortalError(409, "Hours review must match the duty date.");
@@ -168,6 +173,8 @@ export async function prepareDuty(driverId: string, day: string, candidateId: st
   }
   if (config.returnAddress.trim()) { const route = await journey(location, config.returnAddress, config, planDuty(review, tasks).endsAt); tasks.push({ kind: "DRIVING", label: "Return to base", address: config.returnAddress, minutes: Math.ceil(route.minutes * (1 + config.journeyBufferPercent / 100)), miles: route.miles }); if (route.routing === "GOOGLE_REVIEW_REQUIRED") routing = route.routing; }
   const result = planDuty(review, tasks);
+  if (!config.regionConfirmed || !config.standardSingleDriver) result.issues.push({ code: "SCOPE_DETAILS", message: "Confirm that this is a standard single-driver duty wholly within Great Britain before approval." });
+  if (!config.originConfirmed) result.issues.push({ code: "ORIGIN", message: "Confirm the duty start location. The first collection was suggested; any travel from a depot must be included." });
   const nearbyWork = context.otherPlans.flatMap(p => (p.payload as unknown as DutyPlan).rows || []).filter(r => Date.parse(r.startsAt) < Date.parse(result.endsAt) + 86400000 && Date.parse(r.endsAt) > before - 86400000);
   if (review.regime !== "GB_DOMESTIC" && nearbyWork.length && rollingNightExcess(review.priorWorkIntervals || [], [...result.rows, ...nearbyWork], before, Math.max(Date.parse(result.endsAt), ...nearbyWork.map(r => Date.parse(r.endsAt))), review.nightAgreementLimitMinutes && review.agreementReference.trim() ? review.nightAgreementLimitMinutes : 600)) result.issues.push({ code: "ADJOINING_NIGHT_WORK", message: "This and an adjoining duty exceed the night-work limit in a rolling 24-hour period." });
   if (expected === "ASSIMILATED") {
@@ -185,7 +192,7 @@ export async function prepareDuty(driverId: string, day: string, candidateId: st
   for (const p of otherPlans.filter(p => p.startsAt >= result.startsAt)) if (Date.parse(p.startsAt) < Date.parse(result.endsAt) + result.dailyRestMinutes * 60000) result.issues.push({ code: "NEXT_DUTY_REST", message: "The next planned duty does not leave the required daily rest allowance." });
   if (!live) for (const p of context.otherPlans.map(p => p.payload as unknown as DutyPlan)) if (p.startsAt < result.startsAt && Date.parse(p.endsAt) + (p.dailyRestMinutes || 660) * 60000 > Date.parse(result.startsAt)) result.issues.push({ code: "PREVIOUS_DUTY_REST", message: "The preceding planned duty leaves insufficient daily rest." });
   result.status = result.issues.length ? "BLOCKED" : result.status;
-  const plan: DutyPlan = { ...result, id: randomUUID(), driverId, driverName: context.driver.name, day, vehicleId: vehicle.id, registration: vehicle.registration || vehicle.name, config, fingerprint: context.fingerprint, reviewRevision: context.review.revision,
+  const plan: DutyPlan = { ...result, id: randomUUID(), driverId, driverName: context.driver.name, day, vehicleId: vehicle.id, registration: vehicle.registration || vehicle.name, config, fingerprint: context.fingerprint, reviewRevision: context.review?.revision || 0,
     bookingVersions: context.jobs.map(j => ({ id: j.id, updatedAt: j.updatedAt.toISOString(), driverId: j.driverId })), routing };
   return { plan, context };
 }

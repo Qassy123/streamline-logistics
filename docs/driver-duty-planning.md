@@ -68,6 +68,10 @@ Without HERE, low vans can use existing Google estimates plus the configured con
 
 No schema migration is needed: duty plans, history reviews, form readings and signatures use existing DriverOfficeRecord / DriverVehicleCheck storage. No live records are backfilled.
 
+### Automatic route preparation
+
+Opening an existing assignment's route sheet loads its driver, date and all booked stops; the old paper-entry form is collapsed separately. When dimensions/weight are available, the route preview calculates automatically, including before an hours review has been saved. Such a draft is clearly labelled and cannot be approved or used as the driver's approved duty until history, route scope and start location are confirmed. Missing vehicle measurements are requested once and can be remembered per vehicle; start/return locations and operating scope are remembered per driver through the explicit settings button. Actual activity totals prefill the hours review, but missing records are never treated as verified rest or zero external work. New assignments use the same automatic preparation and existing approval/break-location checks. Saving approval immediately refreshes the approved PDF on the sheets page. Open commercial shifts still require real destinations if the booking does not contain them. No migration or automatic production backfill is required.
+
 ## Sources checked 14 December 2026
 
 - https://www.gov.uk/guidance/drivers-hours-goods-vehicles/1-assimilated-and-aetr-rules-on-drivers-hours

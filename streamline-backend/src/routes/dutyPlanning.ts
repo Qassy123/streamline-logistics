@@ -6,7 +6,8 @@ import { requireStaff } from "../lib/adminAccess";
 import { authenticateDriver, DriverPortalError, text, ukDateKey } from "../lib/driverPortal";
 import { assertPlan, fleetTransaction, staffActor } from "../lib/fleetOperations";
 import { jsonValue } from "../lib/driverOfficeRules";
-import { approvePreparedDuty, storeDuty, dutyContext, hoursReviewSchema, prepareDuty, readDuty, savePreview, validDay, type DutyPlan } from "../lib/dutyPlanning";
+import { approvePreparedDuty, storeDuty, dutyContext, dutyConfigSchema, hoursReviewSchema, prepareDuty, readDuty, savePreview, validDay, type DutyPlan } from "../lib/dutyPlanning";
+import { loadDutySetup, vehicleSettings } from "../lib/dutySetup";
 import { activityTotals, clock, elapsed, preUsePdf, routeFormPdf, signature, timeFormPdf } from "../lib/dutyForms";
 import { pdfResult } from "../lib/operationalSheets";
 import { ukMidnight, weekKey } from "../lib/driverPayroll";
@@ -27,12 +28,26 @@ const dayOf = (req: express.Request) => validDay(text(req.query.date || req.body
 
 adminDutyRouter.get("/:driverId/context", wrap(async (req, res) => {
   const day = dayOf(req), context = await dutyContext(prisma, text(req.params.driverId, 100), day, text(req.query.bookingId, 100) || undefined);
-  res.json({ driver: { id: context.driver.id, name: context.driver.name, vehicle: context.driver.vehicle }, review: context.review, plan: context.existing, jobs: context.jobs.map(j => ({ id: j.id, reference: j.reference, collectionAddress: j.collectionAddress, deliveryAddress: j.deliveryAddress })), shifts: context.shifts });
+  const setup = await loadDutySetup(prisma, context, day);
+  res.json({ driver: { id: context.driver.id, name: context.driver.name, vehicle: context.driver.vehicle }, review: context.review, plan: context.existing, ...setup, shifts: context.shifts });
+}));
+adminDutyRouter.post("/:driverId/settings", wrap(async (req, res) => {
+  const driverId = text(req.params.driverId, 100), config = dutyConfigSchema.parse(req.body.config), admin = res.locals.admin;
+  if (!config.originConfirmed || !config.regionConfirmed || !config.standardSingleDriver) throw new DriverPortalError(400, "Confirm the duty start address, Great Britain scope and single-driver operation before remembering these settings.");
+  await fleetTransaction(staffActor(admin), "Save reusable duty route settings", async tx => {
+    const driver = await tx.driver.findUniqueOrThrow({ where: { id: driverId } });
+    if (!driver.vehicleId || driver.vehicleId !== req.body.vehicleId) throw new DriverPortalError(409, "Assigned vehicle changed. Reload the route settings.");
+    for (const [recordKey, payload] of [[`DUTY_VEHICLE_SETTINGS:${driver.vehicleId}`, vehicleSettings(config)], [`DUTY_DRIVER_SETTINGS:${driverId}`, { origin: config.origin, returnAddress: config.returnAddress, originConfirmed: true, regionConfirmed: config.regionConfirmed, standardSingleDriver: config.standardSingleDriver }]] as const) {
+      await tx.driverOfficeRecord.upsert({ where: { recordKey }, create: { kind: "DUTY_SETTINGS", recordKey, driverId, createdBy: admin.id, payload: jsonValue(payload) }, update: { payload: jsonValue(payload), revision: { increment: 1 } } });
+    }
+  }); res.json({ success: true });
 }));
 adminDutyRouter.post("/:driverId/review", wrap(async (req, res) => {
   const admin = res.locals.admin;
   if (!["SUPER_ADMIN", "OFFICE_MANAGER"].includes(admin.role)) throw new DriverPortalError(403, "A manager must verify hours history and agreements.");
-  const parsed = hoursReviewSchema.parse(req.body.review), day = validDay(ukDateKey(new Date(parsed.dutyStart))), driverId = text(req.params.driverId, 100);
+  const checked = hoursReviewSchema.safeParse(req.body.review);
+  if (!checked.success) throw new DriverPortalError(400, checked.error.issues.map(i => i.message).join(" "));
+  const parsed = checked.data, day = validDay(ukDateKey(new Date(parsed.dutyStart))), driverId = text(req.params.driverId, 100);
   if (Date.parse(parsed.referenceUntil) <= Date.parse(parsed.referenceFrom) || Math.abs(Date.parse(parsed.referenceUntil) - Date.parse(parsed.referenceFrom) - parsed.referenceWeeks * 7 * 86400000) > 3600000) throw new DriverPortalError(400, "Set a complete reference period matching the reviewed weeks (allowing the UK clock change).");
   if ((parsed.referenceWeeks === 26 || parsed.nightAgreementLimitMinutes || parsed.optOut48) && !parsed.agreementReference.trim()) throw new DriverPortalError(400, "Record the applicable signed agreement / opt-out reference.");
   if (parsed.regime !== "GB_DOMESTIC" && parsed.optOut48) throw new DriverPortalError(400, "The road transport 48-hour average cannot be opted out of.");
@@ -47,8 +62,18 @@ adminDutyRouter.post("/:driverId/review", wrap(async (req, res) => {
   res.json({ success: true });
 }));
 adminDutyRouter.post("/:driverId/preview", wrap(async (req, res) => {
-  const { plan } = await prepareDuty(text(req.params.driverId, 100), dayOf(req), text(req.body.bookingId, 100) || undefined, req.body.config);
-  await savePreview(plan, res.locals.admin.id, text(req.body.bookingId, 100) || undefined); res.json({ plan });
+  const driverId = text(req.params.driverId, 100), day = dayOf(req), bookingId = text(req.body.bookingId, 100) || undefined;
+  const context = await dutyContext(prisma, driverId, day, bookingId);
+  const setup = !context.review ? await loadDutySetup(prisma, context, day, dutyConfigSchema.parse(req.body.config)) : null;
+  const { plan } = await prepareDuty(driverId, day, bookingId, req.body.config, setup?.draftReview);
+  await savePreview(plan, res.locals.admin.id, text(req.body.bookingId, 100) || undefined); res.json({ plan, suggestedReview: setup?.draftReview });
+}));
+adminDutyRouter.get("/:driverId/preview/:previewId/pdf", wrap(async (req, res) => {
+  const driverId = text(req.params.driverId, 100);
+  const record = await prisma.driverOfficeRecord.findFirst({ where: { recordKey: `duty-preview:${text(req.params.previewId, 100)}`, driverId, kind: "DUTY_PREVIEW" } });
+  if (!record) throw new DriverPortalError(404, "Route preview not found.");
+  const plan = record.payload as unknown as DutyPlan;
+  res.json(pdfResult(`DRAFT-route-${plan.day}.pdf`, await routeFormPdf(plan, { jobs: [] }, { draft: "true", notes: "DRAFT — NOT APPROVED FOR DISPATCH. Recalculate and resolve all issues before approval. " + plan.issues.map(i => i.message).join(" ") })));
 }));
 adminDutyRouter.post("/:driverId/confirm", wrap(async (req, res) => {
   const driverId = text(req.params.driverId, 100), admin = res.locals.admin;
