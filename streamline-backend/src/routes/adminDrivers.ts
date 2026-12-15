@@ -1,3 +1,4 @@
+import { assertNoUnfinishedShift } from "../lib/unfinishedDriverShifts";
 import { approvePreparedDuty, storeDuty } from "../lib/dutyPlanning";
 import { jsonValue, licensedFor, profileGroups } from "../lib/driverOfficeRules";
 import { routeSheet } from "../lib/operationalSheets";
@@ -277,6 +278,7 @@ export const assignDriverJob = route(async (req, res) => {
     if (warnings.length && (req.body?.complianceOverride !== true || !text(req.body?.complianceOverrideReason))) {
       throw new DriverPortalError(409, `${warnings.join(", ")} compliance warning. Check the fleet records and record an explicit override reason if authorised.`);
     }
+    await assertNoUnfinishedShift(tx, driverId);
     const dutyPlan = await approvePreparedDuty(tx, driverId, bookingId, vehicleId, req.body?.dutyPreviewId, req.body?.safeBreaks, res.locals.fleetActor?.label || "Admin");
     const bookingRows = dutyPlan.rows.filter(r => r.bookingId === bookingId);
     if (!bookingRows.length) throw new DriverPortalError(409, "Booking is missing from the prepared duty.");

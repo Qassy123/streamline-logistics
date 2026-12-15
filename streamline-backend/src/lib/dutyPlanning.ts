@@ -8,6 +8,7 @@ import { getReservationWindow } from "./reservationWindow";
 import { geocodeGoogleAddress, calculateGoogleRoute } from "./googleMaps";
 import { planDuty, type HoursReview, type DutyRow } from "./dutyRules";
 import { dutyWeek, rollingNightExcess } from "./dutyRules";
+import { automaticDutyHours } from "./automaticDutyHours";
 
 const iso = z.string().datetime({ offset: true });
 const minutes = z.number().int().min(0).max(1000000);
@@ -53,7 +54,7 @@ export function collectionWindowBounds(date: Date, value: string) {
   const reservedUntil = getReservationWindow(endDay, `${end}-${end}`).reservedFrom;
   return { reservedFrom, reservedUntil };
 }
-export type DutyPlan = ReturnType<typeof planDuty> & { id: string; driverId: string; driverName: string; day: string; vehicleId: string; registration: string; config: DutyConfig; fingerprint: string; reviewRevision: number; bookingVersions: Array<{ id: string; updatedAt: string; driverId: string | null }>; assignedWindows?: Array<{ id: string; start: string | null; end: string | null; vehicleId: string | null }>; routing: string; confirmedBy?: string; confirmedAt?: string; safeBreaks?: Record<string, string> };
+export type DutyPlan = ReturnType<typeof planDuty> & { id: string; driverId: string; driverName: string; day: string; vehicleId: string; registration: string; config: DutyConfig; fingerprint: string; reviewRevision: number; bookingVersions: Array<{ id: string; updatedAt: string; driverId: string | null }>; assignedWindows?: Array<{ id: string; start: string | null; end: string | null; vehicleId: string | null }>; routing: string; confirmedBy?: string; confirmedAt?: string; safeBreaks?: Record<string, string>; hoursSnapshot?: HoursReview; hoursSource?: "SYSTEM" };
 export async function dutyContext(db: Prisma.TransactionClient | typeof prisma, driverId: string, day: string, candidateId?: string) {
   validDay(day);
   const driver = await db.driver.findUniqueOrThrow({ where: { id: driverId }, include: { vehicle: true } });
@@ -69,8 +70,10 @@ export async function dutyContext(db: Prisma.TransactionClient | typeof prisma, 
   const existing = await db.driverOfficeRecord.findUnique({ where: { recordKey: key(driverId, day, "DUTY_PLAN") } });
   const otherPlans = await db.driverOfficeRecord.findMany({ where: { driverId, kind: "DUTY_PLAN", recordKey: { not: key(driverId, day, "DUTY_PLAN") } }, orderBy: { recordKey: "desc" }, take: 367 });
   if (otherPlans.length >= 367) throw new DriverPortalError(409, "Archive/review old duty plans before calculating this long history.");
-  const fingerprint = hash({ driver: [driver.id, driver.vehicleId, driver.active, driver.status, driver.portalOnDuty, driver.licenceType, driver.licenceExpiryDate, driver.officeProfile, driver.vehicle?.updatedAt], review: [review?.revision, review?.payload], jobs, overlaps, shifts, priorShifts, otherPlans: otherPlans.map(p => [p.id, p.revision]) });
-  return { driver, review, jobs, shifts, priorShifts, overlaps, existing, otherPlans, fingerprint };
+  const history = await db.driverShift.findMany({ where: { driverId, startedAt: { lt: new Date(Date.parse(day) + 86400000) }, OR: [{ endedAt: { gt: new Date(Date.parse(day) - 18 * 7 * 86400000) } }, { endedAt: null }] }, include: { activities: { where: { active: true }, orderBy: { startedAt: "asc" } } }, orderBy: { startedAt: "asc" }, take: 1001 });
+  if (history.length > 1000) throw new DriverPortalError(409, "Too many shift records to calculate a complete duty history.");
+  const fingerprint = hash({ driver: [driver.id, driver.vehicleId, driver.active, driver.status, driver.portalOnDuty, driver.licenceType, driver.licenceExpiryDate, driver.officeProfile, driver.vehicle?.updatedAt], review: [review?.revision, review?.payload], jobs, overlaps, shifts, priorShifts, history, otherPlans: otherPlans.map(p => [p.id, p.revision]) });
+  return { driver, review, jobs, shifts, priorShifts, overlaps, existing, otherPlans, history, fingerprint };
 }
 export async function journey(from: string, to: string, config: DutyConfig, departure: string) {
   if (from.trim().toLowerCase() === to.trim().toLowerCase()) return { minutes: 0, miles: 0, routing: "same site" };
@@ -92,13 +95,11 @@ export async function journey(from: string, to: string, config: DutyConfig, depa
 }
 export async function prepareDuty(driverId: string, day: string, candidateId: string | undefined, configInput: unknown, draftReview?: HoursReview) {
   const config = dutyConfigSchema.parse(configInput), context = await dutyContext(prisma, driverId, day, candidateId);
-  if (!context.review && !draftReview) throw new DriverPortalError(409, "Save the manager's hours/history review for this driver and duty date first.");
-  const review = { ...(context.review?.payload as unknown as HoursReview || draftReview!) };
-  if (!context.review) { review.historyConfirmed = false; review.externalWorkConfirmed = false; review.restCompensationConfirmed = false; delete review.reviewedBy; }
+  const first = context.jobs[0];
+  const start = draftReview?.dutyStart || (context.review?.payload as unknown as HoursReview | undefined)?.dutyStart || new Date(+(first ? collectionWindowBounds(first.collectionDate, first.collectionWindow).reservedFrom : new Date(day + "T06:00:00Z")) - config.checkMinutes * 60000).toISOString();
+  const automatic = automaticDutyHours(start, config, context.driver.createdAt, context.history);
+  const review = automatic.review;
   const before = Date.parse(review.dutyStart);
-  const external = externalIntervals.parse(JSON.parse((context.review?.payload as { externalWorkJson?: string } | undefined)?.externalWorkJson || "[]"));
-  if (external.some(s => Date.parse(s.endsAt) > before || Date.parse(s.startsAt) < before - 86400000)) throw new DriverPortalError(409, "External work intervals must describe the 24 hours before the duty starts.");
-  review.priorWorkIntervals = [...external, ...context.priorShifts.flatMap(s => s.activities.filter(a => ["WORK", "DRIVING", "OTHER_WORK"].includes(a.kind) && +a.startedAt < before && (!a.endedAt || +a.endedAt > before - 86400000)).map(a => ({ startsAt: new Date(Math.max(+a.startedAt, before - 86400000)).toISOString(), endsAt: new Date(Math.min(a.endedAt ? +a.endedAt : Date.now(), before)).toISOString() })))];
   if (ukDateKey(new Date(review.dutyStart)) !== day) throw new DriverPortalError(409, "Hours review must match the duty date.");
   if (candidateId && !context.jobs.some(j => j.id === candidateId)) throw new DriverPortalError(409, "Booking is no longer available for assignment.");
   const vehicle = context.driver.vehicle;
@@ -172,7 +173,9 @@ export async function prepareDuty(driverId: string, day: string, candidateId: st
     }
   }
   if (config.returnAddress.trim()) { const route = await journey(location, config.returnAddress, config, planDuty(review, tasks).endsAt); tasks.push({ kind: "DRIVING", label: "Return to base", address: config.returnAddress, minutes: Math.ceil(route.minutes * (1 + config.journeyBufferPercent / 100)), miles: route.miles }); if (route.routing === "GOOGLE_REVIEW_REQUIRED") routing = route.routing; }
-  const result = planDuty(review, tasks);
+  let result = planDuty(review, tasks);
+  if (expected === "ASSIMILATED" && result.issues.some(i => i.code === "DAILY_REST") && (review.reducedDailyRestsUsed || 0) < 3) { review.dailyRestMinutes = 540; result = planDuty(review, tasks); }
+  result.issues.push(...automatic.issues);
   if (!config.regionConfirmed || !config.standardSingleDriver) result.issues.push({ code: "SCOPE_DETAILS", message: "Confirm that this is a standard single-driver duty wholly within Great Britain before approval." });
   if (!config.originConfirmed) result.issues.push({ code: "ORIGIN", message: "Confirm the duty start location. The first collection was suggested; any travel from a depot must be included." });
   const nearbyWork = context.otherPlans.flatMap(p => (p.payload as unknown as DutyPlan).rows || []).filter(r => Date.parse(r.startsAt) < Date.parse(result.endsAt) + 86400000 && Date.parse(r.endsAt) > before - 86400000);
@@ -192,7 +195,9 @@ export async function prepareDuty(driverId: string, day: string, candidateId: st
   for (const p of otherPlans.filter(p => p.startsAt >= result.startsAt)) if (Date.parse(p.startsAt) < Date.parse(result.endsAt) + result.dailyRestMinutes * 60000) result.issues.push({ code: "NEXT_DUTY_REST", message: "The next planned duty does not leave the required daily rest allowance." });
   if (!live) for (const p of context.otherPlans.map(p => p.payload as unknown as DutyPlan)) if (p.startsAt < result.startsAt && Date.parse(p.endsAt) + (p.dailyRestMinutes || 660) * 60000 > Date.parse(result.startsAt)) result.issues.push({ code: "PREVIOUS_DUTY_REST", message: "The preceding planned duty leaves insufficient daily rest." });
   result.status = result.issues.length ? "BLOCKED" : result.status;
-  const plan: DutyPlan = { ...result, id: randomUUID(), driverId, driverName: context.driver.name, day, vehicleId: vehicle.id, registration: vehicle.registration || vehicle.name, config, fingerprint: context.fingerprint, reviewRevision: context.review?.revision || 0,
+  if (!result.issues.length) result.status = "READY";
+  for (const row of result.rows) if (row.kind === "BREAK" && !row.actual) row.address = "Driver must choose a safe, legal on-route stopping place before this break is due";
+  const plan: DutyPlan = { ...result, id: randomUUID(), driverId, driverName: context.driver.name, day, vehicleId: vehicle.id, registration: vehicle.registration || vehicle.name, config, fingerprint: context.fingerprint, reviewRevision: 0, hoursSource: "SYSTEM", hoursSnapshot: review,
     bookingVersions: context.jobs.map(j => ({ id: j.id, updatedAt: j.updatedAt.toISOString(), driverId: j.driverId })), routing };
   return { plan, context };
 }
@@ -210,10 +215,11 @@ export async function approvePreparedDuty(tx: Prisma.TransactionClient, driverId
   if (plan.issues.length) throw new DriverPortalError(409, plan.issues.map(i => i.message).join(" "));
   const locations = z.record(z.string(), z.string().min(5).max(500)).parse(safeBreaks || {});
   for (let i = 0; i < plan.rows.length; i++) if (plan.rows[i].kind === "BREAK" && !plan.rows[i].actual) {
+    if (plan.hoursSource === "SYSTEM" && !locations[String(i)]) continue;
     if (!locations[String(i)]) throw new DriverPortalError(400, "Confirm a safe break location for each planned break.");
     plan.rows[i].address = locations[String(i)]; plan.rows[i].breakLocationConfirmed = true;
   }
-  plan.status = "READY"; plan.safeBreaks = locations; plan.confirmedBy = actor; plan.confirmedAt = new Date().toISOString();
+  plan.status = "READY"; plan.safeBreaks = locations; plan.confirmedBy = plan.hoursSource === "SYSTEM" ? "System — automatic hours check" : actor; plan.confirmedAt = new Date().toISOString();
   return plan;
 }
 export async function storeDuty(tx: Prisma.TransactionClient, plan: DutyPlan, actor: string) {
@@ -221,6 +227,7 @@ export async function storeDuty(tx: Prisma.TransactionClient, plan: DutyPlan, ac
   plan.assignedWindows = jobs.map(b => ({ id: b.id, start: b.estimatedStartTime?.toISOString() || null, end: b.estimatedEndTime?.toISOString() || null, vehicleId: b.vehicleId }));
   const recordKey = key(plan.driverId, plan.day, "DUTY_PLAN");
   await tx.driverOfficeRecord.upsert({ where: { recordKey }, create: { kind: "DUTY_PLAN", recordKey, driverId: plan.driverId, createdBy: actor, payload: jsonValue(plan) }, update: { payload: jsonValue(plan), revision: { increment: 1 } } });
+  if (plan.hoursSnapshot) await tx.driverOfficeRecord.create({ data: { kind: "DUTY_HOURS_VERSION", recordKey: `automatic-hours:${plan.id}`, driverId: plan.driverId, createdBy: actor, payload: jsonValue(plan.hoursSnapshot) } });
   await tx.driverOfficeRecord.create({ data: { kind: "DUTY_PLAN_VERSION", recordKey: `duty-version:${plan.id}`, driverId: plan.driverId, createdBy: actor, payload: jsonValue(plan) } });
 }
 export async function readDuty(driverId: string, day: string) {
@@ -239,8 +246,8 @@ export async function readDuty(driverId: string, day: string) {
   const timesheet = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: key(driverId, day, "DUTY_TIMESHEET") } });
   const reviewed = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: key(driverId, day, "HOURS_REVIEW") } });
   const actualShift = shifts.find(s => ukDateKey(s.startedAt) === day);
-  if (reviewed && actualShift) {
-    const reviewedHours = reviewed.payload as unknown as HoursReview;
+  if ((plan?.hoursSnapshot || reviewed) && actualShift) {
+    const reviewedHours = plan?.hoursSnapshot || reviewed!.payload as unknown as HoursReview;
     const actualTasks: Parameters<typeof planDuty>[1] = actualShift.activities.map(a => ({ kind: a.kind === "WORK" ? "OTHER_WORK" : a.kind === "REST" ? "BREAK" : a.kind as DutyRow["kind"], label: `Recorded ${a.kind}`, address: "Recorded activity", minutes: Math.max(0, ((a.endedAt ? +a.endedAt : Date.now()) - +a.startedAt) / 60000), actual: true }));
     const actualCheck = planDuty({ ...reviewedHours, dutyStart: actualShift.startedAt.toISOString() }, actualTasks);
     for (const issue of actualCheck.issues) notices.push(`Actual hours review: ${issue.message}`);

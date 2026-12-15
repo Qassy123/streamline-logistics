@@ -6,17 +6,17 @@ Implemented scope: standard, single-driver goods work in England, Scotland and W
 
 1. Confirm the booking using the existing admin/customer process.
 2. Drivers → Bookings to allocate business + trade / Shifts to allocate commercial → Assign to driver.
-3. Candidates have passed existing active/on-shift, licence/category and timed vehicle checks. Their label states whether an hours review exists; this is not final statutory eligibility.
-4. Select Preview route + hours. A manager must save a reviewed hours/history snapshot for the driver/duty date. Dispatchers cannot self-approve missing history.
+3. Candidates pass active/on-shift, licence/category, timed vehicle and unfinished-shift checks. Final duty eligibility is calculated from recorded activity and the proposed route.
+4. Select Preview route + hours. The system calculates driving, working time, daily rest, weekly totals and regular weekly rest from recorded shifts; there is no daily manager-hours form. Operator policy is that all work is recorded in this system.
 5. Confirm duty start, originating address, return-to-base requirement, vehicle/trailer plated weights, dimensions, heaviest axle weight and axle count, stop service times, and the standard GB operation declarations. Every confirmed stop is preserved in booked order. Open commercial shifts require real stop addresses.
 6. Calculate. The planner combines assigned jobs and the proposed booking, including deadhead travel, preparation, service, waiting, paperwork and return travel. Default journey-time contingency is 15%, separately configurable.
-7. Resolve all blocked issues. Confirm a safe **on-route** stopping place for every proposed break; a detour requires a revised route. Preview does not manufacture a legal parking place or availability at a service area.
-8. Confirm assignment. A server-side fingerprint rechecks bookings, vehicle, reviewed history, activity and other plans. The preview expires after 15 minutes (30 seconds for live replanning). An assignment cannot bypass the preview using a direct API request. Existing duty booking/vehicle holds are checked/updated in the same transaction; an actual conflict rolls back the assignment and sheet.
+7. Resolve any blocked route/data/rule issues. Break times are scheduled automatically. A driver must choose a safe, legal on-route stopping place before a break is due and record the break actually taken. The sheet does not claim to have verified parking availability or a specific safe stopping location.
+8. Confirm assignment. A server-side fingerprint rechecks bookings, vehicle, all source shift/activity records and other plans. The preview expires after 15 minutes (30 seconds for live replanning). An assignment cannot bypass the preview using a direct API request. Existing duty booking/vehicle holds are checked/updated in the same transaction; an actual conflict rolls back the assignment and sheet.
 9. A dated DUTY_PLAN is saved, with append-only versions, and the existing driver assignment/acceptance notification flow continues.
 
 Admin sheet home: Drivers → Route / time + checksheets print → Automatic driver duty / route sheets. Select driver/date. In-progress and completed booking rows have View route sheet links. Previous manual sheet functionality remains available underneath.
 
-Updated duties can be recalculated and confirmed from this same sheet screen. Started duties require a complete actual shift timeline, plus a current stop arrival or recent recorded driver location. Actual work is included before remaining stops are planned; unknown location or incomplete activity is blocked. A confirmation allowance is included for live previews. Replanning must not pretend an unrecorded break was taken. Drivers receive a portal notification when dispatch confirms an updated sheet.
+Existing assigned duties are calculated and saved automatically from this sheet screen when all checks pass; no separate office approval is required. Started duties require a complete actual shift timeline, plus a current stop arrival or recent recorded driver location. Actual work is included before remaining stops are planned; unknown location or incomplete activity is blocked. A confirmation allowance is included for live previews. Replanning must not pretend an unrecorded break was taken. Drivers receive a portal notification when dispatch confirms an updated sheet.
 
 ## Driver flow
 
@@ -26,7 +26,7 @@ Every vehicle, including all five van categories, 7.5T, rigid and articulated ve
 
 Your work → Today's route sheet + timesheet shows stops, planned times, breaks, totals and downloads. Drivers record actual Driving, Loading / other work, Break and POA; do this only when safely stopped. POA is never automatically counted as a break. Route-sheet mileage, trailer and fuel/AdBlue readings are saved separately from Fleet odometer updates.
 
-After completing the existing POD and job process, return the vehicle where required, clock out, review actual time and sign the finished timesheet. A separate start and finish signature is retained with authenticated driver identity and server timestamps. A closed shift cannot acquire a backdated start signature. Amended source shifts require fresh office review; signatures are not silently rewritten.
+After completing the existing POD and job process, return the vehicle where required, clock out, review actual time and sign the finished timesheet. A separate start and finish signature is retained with authenticated driver identity and server timestamps. A late signature keeps its real signing timestamp and a late-signature flag; clock-in/out timestamps are not rewritten. Amended source shifts require a fresh driver finish signature, with the preceding signed version retained in append-only history. Multiple clock-in/out sessions on the duty date are aggregated automatically.
 
 Previous sheets: Your account → Timesheets. Choose date; the PDF contains the week ending Sunday.
 
@@ -40,7 +40,7 @@ Office time sheets: Drivers → Employee timesheets + payslips → Signed daily 
 
 ## Hours rules and conservative boundaries
 
-The manager snapshot must be supported by tachograph/attendance and external-employment records: prior daily rest; last weekly rest and latest next weekly-rest start; weekly/previous-week driving; weekly work; valid 17/26-week reference-period figures including leave adjustments; available average-hours budget; extension and daily-rest-reduction usage; applicable agreement references. Missing data never means zero work.
+System-only activity is the hours source under the operator’s declared policy that all work goes through this system. Clock-in/out and active activity records determine work and rest. Unclassified on-duty WORK or gaps inside a shift count conservatively as driving; an open shift never becomes rest. Regular weekly rest, recorded driving extensions and daily-rest reductions are counted automatically. No individual opt-out or extended night agreement is invented. Reduced-weekly-rest compensation uses a conservative attached-rest ledger and blocks automatic dispatch while a debt remains.
 
 Recorded prior work and declared external work intervals are checked for rolling 24-hour night-work limits. External work in the preceding 24 hours can be entered as ISO startsAt/endsAt interval JSON in the manager review. A complete snapshot is required even if the operation normally stays below the limits. New future duty plans consume remaining allowances and daily-rest gaps are checked against adjoining plans.
 
@@ -70,7 +70,7 @@ No schema migration is needed: duty plans, history reviews, form readings and si
 
 ### Automatic route preparation
 
-Opening an existing assignment's route sheet loads its driver, date and all booked stops; the old paper-entry form is collapsed separately. When dimensions/weight are available, the route preview calculates automatically, including before an hours review has been saved. Such a draft is clearly labelled and cannot be approved or used as the driver's approved duty until history, route scope and start location are confirmed. Missing vehicle measurements are requested once and can be remembered per vehicle; start/return locations and operating scope are remembered per driver through the explicit settings button. Actual activity totals prefill the hours review, but missing records are never treated as verified rest or zero external work. New assignments use the same automatic preparation and existing approval/break-location checks. Saving approval immediately refreshes the approved PDF on the sheets page. Open commercial shifts still require real destinations if the booking does not contain them. No migration or automatic production backfill is required.
+Opening an existing assignment loads its driver, duty date, booked stops and saved vehicle settings. Route calculation and persistence run automatically when the checks pass. New driver allocation uses the same automatic hours calculation before assignment. Plans and their system-hours snapshots are versioned and bound to unchanged records. The old manual paper-entry form remains collapsed separately. Missing addresses, dimensions, routing service or conflicting attendance records remain explicit blockers; the system does not invent them.
 
 ## Sources checked 14 December 2026
 
@@ -87,3 +87,7 @@ Opening an existing assignment's route sheet loads its driver, date and all book
 Run node release-tests/driver-duty-planning.cjs from repository root. It uses isolated persistence, provider and authentication fixtures. Production database races and configured-provider accuracy require deployment acceptance checks; no real customer, email, SMS, payment or production DB calls are made by the tests.
 
 Acceptance: manager review → van assignment preview → approved sheet in both portals → signed pre-use check → signed clock-in → actual activities → completed POD → clock-out/signature → office time-sheet review. Repeat for a second vehicle, unsafe defects, midnight, lost-response retry and conflicting assignments. HGV acceptance requires the routing key and verified driver documents.
+
+## Unfinished shift notification and assignment block
+
+Two hours after the planned duty finish, a separate “Unfinished shift” badge appears in the driver list and profile if any work is uncompleted, clock-out is missing, the signed timesheet is absent/stale, the signed pre-use check is missing, or required mileage/fuel/AdBlue/trailer details are incomplete. Legacy assigned work without a generated plan still checks completion and clock-out. The badge is derived from current records, refreshes every 30 seconds while the page is visible, and clears automatically once the requirements are satisfied. Both allocation candidates and server-side assignment mutations reject a flagged driver. Existing licence, CPC and tachograph expiry notifications are unchanged. Pay-band review and existing invoice/payroll flows are unchanged.

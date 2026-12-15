@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { DutyConfig, DutyPlan, dutyContext } from "./dutyPlanning";
+import { automaticDutyHours } from "./automaticDutyHours";
 import type { HoursReview } from "./dutyRules";
 import { dutyWeek } from "./dutyRules";
 import { collectionWindowBounds, journey } from "./dutyPlanning";
@@ -62,12 +63,15 @@ export async function loadDutySetup(db: Prisma.TransactionClient, context: Conte
   const savedVehicle = vehicle?.payload || (previousPlan?.vehicleId === context.driver.vehicleId && previousPlan?.config ? vehicleSettings(previousPlan.config) : null);
   let setup = setupSuggestions(context, day, savedVehicle, driver?.payload, history, override);
   const c = setup.config, first = setup.jobs[0]?.stops[0]?.address;
-  if (!context.review && !context.shifts.some(s => s.startedAt.toISOString().slice(0, 10) === day) && first && c.origin.length >= 5 && c.vehicleWeightKg >= 500 && c.heightCm >= 100 && c.widthCm >= 100 && c.lengthCm >= 100) {
+  if (!context.shifts.some(s => s.startedAt.toISOString().slice(0, 10) === day) && first && c.origin.length >= 5 && c.vehicleWeightKg >= 500 && c.heightCm >= 100 && c.widthCm >= 100 && c.lengthCm >= 100) {
     try {
       const trip = await journey(c.origin, first, c, setup.draftReview.dutyStart);
       const start = new Date(Date.parse(setup.draftReview.dutyStart) - Math.ceil(trip.minutes * (1 + c.journeyBufferPercent / 100)) * 60000).toISOString();
       setup = setupSuggestions(context, day, savedVehicle, driver?.payload, history, override, start);
     } catch { setup.historyNote += " Travel to the first collection could not be estimated yet; check the duty start after the route calculation."; }
   }
-  return setup;
+  const automatic = automaticDutyHours(setup.draftReview.dutyStart, setup.config, context.driver.createdAt, context.history);
+  setup.draftReview = { ...automatic.review, externalWorkJson: "[]" };
+  setup.historyNote = "Hours, driving, breaks and rest are calculated automatically from system-only shift records. No manager review is required.";
+  return { ...setup, automaticIssues: automatic.issues };
 }

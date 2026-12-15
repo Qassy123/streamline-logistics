@@ -1,3 +1,4 @@
+import { loadUnfinishedShifts } from "../lib/unfinishedDriverShifts";
 import { deliveryProofGroups } from "../lib/deliveryProof";
 import { driverExpiryAlerts } from "../lib/driverOfficeRules";
 import express from "express";
@@ -51,7 +52,8 @@ router.get("/profiles", route(async (req, res) => {
   const q = text(req.query.q, 100);
   const drivers = await prisma.driver.findMany({ where: { removedFromListAt: null, ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) },
     include: { vehicle: true }, orderBy: { name: "asc" }, take: 500 });
-  res.json({ drivers: drivers.map(({ password, sessionToken, ...driver }) => ({ ...driver, expiryAlerts: driverExpiryAlerts(driver), groups: profileGroups(driver.officeProfile, driver.licenceType || "") })) });
+  const unfinished = await loadUnfinishedShifts(prisma, drivers.map(d => d.id));
+  res.json({ drivers: drivers.map(({ password, sessionToken, ...driver }) => ({ ...driver, unfinishedShifts: unfinished[driver.id] || [], expiryAlerts: driverExpiryAlerts(driver), groups: profileGroups(driver.officeProfile, driver.licenceType || "") })) });
 }));
 
 router.post("/profiles", route(async (req, res, admin) => {
@@ -222,7 +224,7 @@ router.get("/candidates/:id", route(async (req, res) => {
     const rows = await readFleetAvailability(prisma, { startsAt, endsAt: capacityUntil, vehicleId: v.id, bookingId: b.id, quoteId: b.quoteId || undefined, driverId: d.id, purpose: "BOOKING" });
     if (rows[0]?.available) {
       const review = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `HOURS_REVIEW:${d.id}:${ukDateKey(startsAt)}` }, select: { id: true } });
-      candidates.push({ driverId: d.id, driverName: d.name, vehicleId: v.id, registration: v.registration, category: v.vehicleType, hoursStatus: review ? "History reviewed · route check required" : "Needs manager hours review" });
+      candidates.push({ driverId: d.id, driverName: d.name, vehicleId: v.id, registration: v.registration, category: v.vehicleType, hoursStatus: "Automatic system hours check" });
     }
   }
   res.json({ candidates, requiredCategory: category, startsAt, endsAt });

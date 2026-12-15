@@ -1,3 +1,4 @@
+import { assertNoUnfinishedShift } from "../lib/unfinishedDriverShifts";
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
 import { z } from "zod";
@@ -118,6 +119,7 @@ router.post("/:customerId/shifts", async (req, res) => {
     const company = await settings(tx);
     if (driver || vehicle) {
       await fleetMutation(tx, access.admin ? { id: access.admin.id, label: access.admin.name } : undefined, "Commercial shift allocation");
+      if (driver) await assertNoUnfinishedShift(tx, driver.id);
       await assertPlan(tx, { bookingId: requestId.data, driverId: driver?.id, vehicleId: vehicle?.id,
         startsAt: timing.estimatedStartTime!, endsAt: new Date(+timing.estimatedEndTime! + 3 * 3600000) });
     }

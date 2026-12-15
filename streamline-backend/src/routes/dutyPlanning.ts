@@ -1,3 +1,4 @@
+import { loadUnfinishedShifts } from "../lib/unfinishedDriverShifts";
 import express from "express";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -64,9 +65,12 @@ adminDutyRouter.post("/:driverId/review", wrap(async (req, res) => {
 adminDutyRouter.post("/:driverId/preview", wrap(async (req, res) => {
   const driverId = text(req.params.driverId, 100), day = dayOf(req), bookingId = text(req.body.bookingId, 100) || undefined;
   const context = await dutyContext(prisma, driverId, day, bookingId);
-  const setup = !context.review ? await loadDutySetup(prisma, context, day, dutyConfigSchema.parse(req.body.config)) : null;
+  const setup = await loadDutySetup(prisma, context, day, dutyConfigSchema.parse(req.body.config));
   const { plan } = await prepareDuty(driverId, day, bookingId, req.body.config, setup?.draftReview);
-  await savePreview(plan, res.locals.admin.id, text(req.body.bookingId, 100) || undefined); res.json({ plan, suggestedReview: setup?.draftReview });
+  await savePreview(plan, res.locals.admin.id, bookingId);
+  const canSave = !bookingId && !plan.issues.length;
+  if (canSave) { await saveCalculatedDuty(driverId, plan.id, {}, res.locals.admin); plan.status = "READY"; plan.confirmedBy = "System — automatic hours check"; }
+  res.json({ plan, saved: canSave, suggestedReview: setup.draftReview });
 }));
 adminDutyRouter.get("/:driverId/preview/:previewId/pdf", wrap(async (req, res) => {
   const driverId = text(req.params.driverId, 100);
@@ -75,12 +79,11 @@ adminDutyRouter.get("/:driverId/preview/:previewId/pdf", wrap(async (req, res) =
   const plan = record.payload as unknown as DutyPlan;
   res.json(pdfResult(`DRAFT-route-${plan.day}.pdf`, await routeFormPdf(plan, { jobs: [] }, { draft: "true", notes: "DRAFT — NOT APPROVED FOR DISPATCH. Recalculate and resolve all issues before approval. " + plan.issues.map(i => i.message).join(" ") })));
 }));
-adminDutyRouter.post("/:driverId/confirm", wrap(async (req, res) => {
-  const driverId = text(req.params.driverId, 100), admin = res.locals.admin;
+async function saveCalculatedDuty(driverId: string, previewId: unknown, safeBreaks: unknown, admin: { id: string; name: string; role: string }) {
   await fleetTransaction(staffActor(admin), "Confirm updated driver duty route", async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Driver" WHERE "id" = ${driverId} FOR UPDATE`;
     const driver = await tx.driver.findUniqueOrThrow({ where: { id: driverId } });
-    const plan = await approvePreparedDuty(tx, driverId, undefined, driver.vehicleId || "", req.body.previewId, req.body.safeBreaks, admin.name);
+    const plan = await approvePreparedDuty(tx, driverId, undefined, driver.vehicleId || "", previewId, safeBreaks, admin.name);
     for (const version of plan.bookingVersions) {
       const b = await tx.booking.findUniqueOrThrow({ where: { id: version.id } });
       if (b.driverId !== driverId) throw new DriverPortalError(409, "An assignment changed. Recalculate the duty.");
@@ -93,7 +96,11 @@ adminDutyRouter.post("/:driverId/confirm", wrap(async (req, res) => {
     }
     await storeDuty(tx, plan, admin.id);
     await tx.driverPortalNotification.create({ data: { driverId, dedupeKey: `duty-update:${plan.id}`, title: "Route sheet updated", body: `Dispatch updated your duty for ${plan.day}. Open Your work to review the new plan.` } });
-  }); res.json({ success: true });
+  });
+}
+adminDutyRouter.post("/:driverId/confirm", wrap(async (req, res) => {
+  await saveCalculatedDuty(text(req.params.driverId, 100), req.body.previewId, req.body.safeBreaks, res.locals.admin);
+  res.json({ success: true });
 }));
 
 async function read(req: express.Request, res: express.Response, admin: boolean) {
@@ -115,7 +122,13 @@ async function read(req: express.Request, res: express.Response, admin: boolean)
     }
     res.json(pdfResult(`timesheet-week-ending-${end}.pdf`, await timeFormPdf(driver.name, end, agency, rows, [`Basic total ${elapsed(basic)} | Time and half ${elapsed(timeHalf)} | Double time ${elapsed(double)} | Dark 18–06 ${elapsed(dark)}${awaiting ? " | Some pay bands await office review" : ""}`, ...footer, "Pay bands require office approval against the agreed pay policy; these do not change invoices or payroll."], signs))); return;
   }
-  res.json({ ...data, driverName: driver.name });
+  const unfinished = (await loadUnfinishedShifts(prisma, [driverId]))[driverId] || [];
+  for (const shift of unfinished) data.notices.push(`Unfinished shift (${shift.date}): ${shift.missing.join("; ")}. Another shift cannot be assigned until completed.`);
+  const signed = data.timesheet?.payload as Record<string, unknown> | undefined;
+  const versions = signed?.shiftVersions as { id: string; revision: number }[] | undefined;
+  const dayShifts = data.shifts.filter(s => ukDateKey(s.startedAt) === day);
+  const requiresResign = !!signed?.endSignature && (versions ? versions.length !== dayShifts.length || dayShifts.some(s => !versions.some(v => v.id === s.id && v.revision === s.revision)) : dayShifts.length !== 1 || dayShifts[0]?.id !== signed.shiftId || dayShifts[0]?.revision !== signed.shiftRevision);
+  res.json({ ...data, timesheet: data.timesheet ? { ...data.timesheet, payload: { ...signed, requiresResign } } : null, driverName: driver.name, unfinishedShifts: unfinished });
 }
 adminDutyRouter.get("/:driverId/sheet", wrap(async (req, res) => read(req, res, true)));
 driverDutyRouter.get("/sheet", wrap(async (req, res) => read(req, res, false)));
@@ -139,18 +152,24 @@ driverDutyRouter.post("/sign", wrap(async (req, res) => {
     const saved = (current?.payload || {}) as Record<string, unknown>;
     if (saved[`${stage}Signature`] === image) return;
     if (current?.revision !== revision && !(!current && revision === 0)) throw new DriverPortalError(409, "Timesheet changed. Reload before signing.");
-    if (saved.endSignature || stage === "start" && saved.startSignature) throw new DriverPortalError(409, "This signature is already recorded. Ask the office for a correction.");
+    if (stage === "start" && saved.startSignature) throw new DriverPortalError(409, "The start signature is already recorded.");
     const plan = await tx.driverOfficeRecord.findUnique({ where: { recordKey: `DUTY_PLAN:${driverId}:${day}` } });
     if (!plan) throw new DriverPortalError(409, "Dispatch must prepare the duty sheet first.");
     const p = plan.payload as unknown as DutyPlan;
     const shifts = await tx.driverShift.findMany({ where: { driverId, startedAt: { gte: ukMidnight(day), lt: new Date(+ukMidnight(day) + 26 * 3600000) } }, include: { activities: { where: { active: true }, orderBy: { startedAt: "asc" } } }, orderBy: { startedAt: "asc" } });
-    const shift = shifts.find(s => ukDateKey(s.startedAt) === day);
+    const dutyShifts = shifts.filter(s => ukDateKey(s.startedAt) === day);
+    const shift = dutyShifts[0];
     if (!shift) throw new DriverPortalError(409, "Clock in before signing the start of your duty.");
-    if (shifts.filter(s => ukDateKey(s.startedAt) === day).length > 1) throw new DriverPortalError(409, "Multiple shifts require an office timesheet review.");
-    if (stage === "finish" && (!saved.startSignature || !shift.endedAt)) throw new DriverPortalError(409, "Sign the start, complete your work and clock out before signing the finish.");
-    if (stage === "start" && shift.endedAt) throw new DriverPortalError(409, "The shift is closed. Ask the office to review a missing start signature.");
-    const now = new Date().toISOString(), payload = { ...saved, date: day, driverName: res.locals.driver.name, signedBy: res.locals.driver.name, planId: p.id, shiftId: shift.id, shiftRevision: shift.revision,
-      [`${stage}Signature`]: image, [`${stage}SignedAt`]: now, actualStart: shift.startedAt.toISOString(), actualFinish: shift.endedAt?.toISOString() || null, totals: activityTotals(shift.activities), comments: text(req.body.comments, 2000), agency: text(req.body.agency, 200) || String(saved.agency || ""), status: stage === "finish" ? "AWAITING_OFFICE" : "IN_PROGRESS" };
+    if (stage === "finish" && (!saved.startSignature || dutyShifts.some(s => !s.endedAt))) throw new DriverPortalError(409, "Sign the start, complete your work and clock out before signing the finish.");
+    if (saved.endSignature) {
+      const versions = saved.shiftVersions as { id: string; revision: number }[] | undefined;
+      const unchanged = versions ? versions.length === dutyShifts.length && dutyShifts.every(s => versions.some(v => v.id === s.id && v.revision === s.revision)) : dutyShifts.length === 1 && saved.shiftId === shift.id && saved.shiftRevision === shift.revision;
+      if (unchanged || stage !== "finish") throw new DriverPortalError(409, "The completed timesheet is already signed for these recorded hours.");
+      await tx.driverOfficeRecord.create({ data: { kind: "DUTY_SIGNATURE_VERSION", recordKey: `signed-time:${crypto.randomUUID()}`, driverId, createdBy: driverId, payload: jsonValue(saved) } });
+    }
+    // Late signatures retain their actual signing timestamp; recorded clock-in/out times are never rewritten.
+    const now = new Date().toISOString(), payload = { ...saved, date: day, driverName: res.locals.driver.name, signedBy: res.locals.driver.name, planId: p.id, shiftId: shift.id, shiftRevision: shift.revision, shiftVersions: dutyShifts.map(s => ({ id: s.id, revision: s.revision })), ...(stage === "start" && shift.endedAt ? { startSignedLate: true } : {}),
+      [`${stage}Signature`]: image, [`${stage}SignedAt`]: now, actualStart: shift.startedAt.toISOString(), actualFinish: dutyShifts.every(s => s.endedAt) ? new Date(Math.max(...dutyShifts.map(s => +s.endedAt!))).toISOString() : null, totals: activityTotals(dutyShifts.flatMap(s => s.activities)), comments: text(req.body.comments, 2000), agency: text(req.body.agency, 200) || String(saved.agency || ""), status: stage === "finish" ? "AWAITING_OFFICE" : "IN_PROGRESS" };
     await tx.driverOfficeRecord.upsert({ where: { recordKey }, create: { kind: "DUTY_TIMESHEET", recordKey, driverId, createdBy: driverId, payload: jsonValue(payload) }, update: { payload: jsonValue(payload), revision: { increment: 1 } } });
   }); res.json({ success: true });
 }));
