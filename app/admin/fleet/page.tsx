@@ -1,6 +1,7 @@
 "use client";
 import {adminFetch} from "@/lib/adminFetch";
 import DvlaRegistrationField from "@/components/admin/DvlaRegistrationField";
+import VehicleFirstRegistrationField from "@/components/admin/VehicleFirstRegistrationField";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -287,6 +288,7 @@ export default function AdminFleetPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [lookupBusy, setLookupBusy] = useState(false);
+  const [firstRegistrationMonth, setFirstRegistrationMonth] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -892,7 +894,7 @@ export default function AdminFleetPage() {
                     }
                     options={VEHICLE_TYPES}
                   />
-                  <DvlaRegistrationField key={selected.id} value={editForm.registration} onChange={value => updateEditForm("registration", value)} onBusyChange={setLookupBusy} disabled={saving || deleting} onResult={(fields, registration) => setEditForm(current => current.registration.toUpperCase().replace(/\s/g, "") === registration ? { ...current, ...fields } : current)} />
+                  <DvlaRegistrationField key={selected.id} value={editForm.registration} onChange={value => updateEditForm("registration", value)} onBusyChange={setLookupBusy} onFirstRegistrationMonth={setFirstRegistrationMonth} disabled={saving || deleting} onResult={(fields, registration) => setEditForm(current => current.registration.toUpperCase().replace(/\s/g, "") === registration ? { ...current, ...fields } : current)} />
                   <EditorField
                     label="Make"
                     value={editForm.make}
@@ -927,14 +929,7 @@ export default function AdminFleetPage() {
                       updateEditForm("co2Emissions", value)
                     }
                   />
-                  <EditorField
-                    label="First registration"
-                    type="date"
-                    value={editForm.dateOfFirstRegistration}
-                    onChange={(value) =>
-                      updateEditForm("dateOfFirstRegistration", value)
-                    }
-                  />
+                  <VehicleFirstRegistrationField key={selected.id} value={editForm.dateOfFirstRegistration} month={firstRegistrationMonth} onChange={value => updateEditForm("dateOfFirstRegistration", value)} disabled={saving || deleting || lookupBusy} />
                   <EditorField
                     label="Euro emissions status"
                     value={editForm.euroEmissionsStatus}

@@ -18,7 +18,7 @@ No database migration is needed. Supplier responses are saved in the existing pr
 
 The lookup fills supplied make, colour, fuel, engine capacity (cc), CO₂ (g/km), Euro status, MOT expiry and tax due dates. Zero emissions are retained. Unknown fuel/Euro values remain visible rather than disappearing from the form's dropdowns.
 
-DVLA supplies first-registration **month**, not an exact day. This is retained in the supplier record and shown below Registration when reopening that registration. The existing exact-date field is not changed or fabricated; it can still be entered from the vehicle documents.
+DVLA supplies first-registration **month**, not an exact day. This is retained in the supplier record and automatically fills the Date of First Registration field as a month/year when no exact date is already saved. Reopening the registration restores that month from the saved supplier record. An existing exact date is preserved. **Enter exact date from vehicle documents** switches to an optional day/month/year entry; no day is fabricated.
 
 VES does not provide model, SWB/LWB category, current mileage, GPS device ID, insurance or dimensions. Those fields stay manual. Revenue weight is not assumed to be a verified plated or axle weight. Tax/MOT status is shown as supplier information and does not override maintenance, defects, assignment or fleet operational status.
 

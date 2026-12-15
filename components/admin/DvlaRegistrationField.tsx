@@ -6,24 +6,25 @@ import { adminFetch } from "@/lib/adminFetch";
 export type DvlaFields = Partial<Record<"make" | "colour" | "fuelType" | "engineCapacity" | "co2Emissions" | "euroEmissionsStatus" | "motExpiry" | "taxDueDate", string>>;
 type Result = { registration: string; environment: "live" | "test"; fields: DvlaFields; firstRegistrationMonth: string | null; motStatus: string | null; taxStatus: string | null; checkedAt: string };
 const vrn = (s: string) => s.toUpperCase().replace(/\s/g, "");
-export default function DvlaRegistrationField({ value, onChange, onResult, onBusyChange, disabled = false }: {
-  value: string; onChange: (value: string) => void; onResult: (fields: DvlaFields, registration: string) => void; onBusyChange: (busy: boolean) => void; disabled?: boolean;
+export default function DvlaRegistrationField({ value, onChange, onResult, onBusyChange, onFirstRegistrationMonth, disabled = false }: {
+  value: string; onChange: (value: string) => void; onResult: (fields: DvlaFields, registration: string) => void; onBusyChange: (busy: boolean) => void; onFirstRegistrationMonth: (month: string) => void; disabled?: boolean;
 }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [result, setResult] = useState<Result | null>(null), [filled, setFilled] = useState(false);
   const controller = useRef<AbortController | null>(null), lastLookup = useRef("");
   const registration = vrn(value);
   useEffect(() => {
     setError(""); setResult(null); setFilled(false); lastLookup.current = "";
+    onFirstRegistrationMonth("");
     controller.current?.abort(); setBusy(false);
     const c = new AbortController(); controller.current = c;
     // Read saved supplier metadata only; opening an existing vehicle never overwrites its form.
     const timer = window.setTimeout(() => {
       if (!/^[A-Z0-9]{2,7}$/.test(registration)) return;
       void adminFetch("/api/vehicles/admin/lookup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ registration, cacheOnly: true }), signal: c.signal })
-        .then(async r => { if (r.ok) { const d = await r.json(); if (!c.signal.aborted) setResult(d.vehicle); } }).catch(() => {});
+        .then(async r => { if (r.ok) { const d = await r.json(); if (!c.signal.aborted) { setResult(d.vehicle); onFirstRegistrationMonth(d.vehicle?.firstRegistrationMonth || ""); } } }).catch(() => {});
     }, 350);
     return () => { window.clearTimeout(timer); c.abort(); };
-  }, [registration]);
+  }, [registration, onFirstRegistrationMonth]);
   useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
   async function lookup() {
     if (busy || disabled) return;
@@ -34,7 +35,7 @@ export default function DvlaRegistrationField({ value, onChange, onResult, onBus
       const response = await adminFetch("/api/vehicles/admin/lookup", { method: "POST", signal: c.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ registration }) });
       const data = await response.json();
       if (!response.ok) throw Error(data.error || "Vehicle lookup failed. Enter the details manually or try again.");
-      if (!c.signal.aborted) { setResult(data.vehicle); onResult(data.vehicle.fields, registration); setFilled(true); lastLookup.current = registration; }
+      if (!c.signal.aborted) { setResult(data.vehicle); onResult(data.vehicle.fields, registration); onFirstRegistrationMonth(data.vehicle.firstRegistrationMonth || ""); setFilled(true); lastLookup.current = registration; }
     } catch (e) { if (!c.signal.aborted) setError(e instanceof Error ? e.message : "Vehicle lookup failed."); }
     finally { if (!c.signal.aborted) setBusy(false); }
   }

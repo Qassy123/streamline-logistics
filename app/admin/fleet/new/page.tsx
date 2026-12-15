@@ -1,6 +1,7 @@
 "use client";
 import {adminFetch} from "@/lib/adminFetch";
 import DvlaRegistrationField from "@/components/admin/DvlaRegistrationField";
+import VehicleFirstRegistrationField from "@/components/admin/VehicleFirstRegistrationField";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -87,6 +88,7 @@ export default function AddFleetVehiclePage() {
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
   const [lookupBusy, setLookupBusy] = useState(false);
+  const [firstRegistrationMonth, setFirstRegistrationMonth] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -240,7 +242,7 @@ export default function AddFleetVehiclePage() {
 
         <div className="mt-7 space-y-5">
           <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:items-start">
-            <div className="md:col-span-2"><DvlaRegistrationField value={form.registration} onChange={value => updateForm("registration", value)} onBusyChange={setLookupBusy} disabled={saving} onResult={(fields, registration) => setForm(current => current.registration.toUpperCase().replace(/\s/g, "") === registration ? { ...current, ...fields } : current)} /></div>
+            <div className="md:col-span-2"><DvlaRegistrationField value={form.registration} onChange={value => updateForm("registration", value)} onBusyChange={setLookupBusy} onFirstRegistrationMonth={setFirstRegistrationMonth} disabled={saving} onResult={(fields, registration) => setForm(current => current.registration.toUpperCase().replace(/\s/g, "") === registration ? { ...current, ...fields } : current)} /></div>
           </div>
 
           <ManualRow label="Vehicle Category" required>
@@ -279,9 +281,7 @@ export default function AddFleetVehiclePage() {
             <input value={form.co2Emissions} onChange={(event) => updateForm("co2Emissions", event.target.value)} placeholder="Example: 186 g/km" className="manual-input" />
           </ManualRow>
 
-          <ManualRow label="Date of First Registration">
-            <input type="date" value={form.dateOfFirstRegistration} onChange={(event) => updateForm("dateOfFirstRegistration", event.target.value)} className="manual-input" />
-          </ManualRow>
+          <div className="md:ml-[236px]"><VehicleFirstRegistrationField value={form.dateOfFirstRegistration} month={firstRegistrationMonth} onChange={value => updateForm("dateOfFirstRegistration", value)} disabled={saving || lookupBusy} /></div>
 
           <ManualRow label="Tax Due Date">
             <input type="date" value={form.taxDueDate} onChange={(event) => updateForm("taxDueDate", event.target.value)} className="manual-input" />
