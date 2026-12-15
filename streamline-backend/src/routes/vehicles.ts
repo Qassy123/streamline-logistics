@@ -12,7 +12,9 @@ import { getReservationWindow } from "../lib/reservationWindow";
 
 import { assertVanChange, bookingWindow, fleetMutation } from "../lib/fleetOperations";
 import { DriverPortalError } from "../lib/driverPortal";
+import { dvlaRouter } from "./dvla";
 const router = Router();
+router.use("/admin", dvlaRouter);
 
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;

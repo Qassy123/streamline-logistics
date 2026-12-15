@@ -1,5 +1,6 @@
 "use client";
 import {adminFetch} from "@/lib/adminFetch";
+import DvlaRegistrationField from "@/components/admin/DvlaRegistrationField";
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -285,6 +286,7 @@ export default function AdminFleetPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [lookupBusy, setLookupBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -443,6 +445,7 @@ export default function AdminFleetPage() {
   }
 
   async function saveVehicle() {
+    if (lookupBusy) return;
     if (!adminKey || !selected) return;
 
     if (
@@ -889,14 +892,7 @@ export default function AdminFleetPage() {
                     }
                     options={VEHICLE_TYPES}
                   />
-                  <EditorField
-                    label="Registration"
-                    value={editForm.registration}
-                    onChange={(value) =>
-                      updateEditForm("registration", value.toUpperCase())
-                    }
-                    required
-                  />
+                  <DvlaRegistrationField key={selected.id} value={editForm.registration} onChange={value => updateEditForm("registration", value)} onBusyChange={setLookupBusy} disabled={saving || deleting} onResult={(fields, registration) => setEditForm(current => current.registration.toUpperCase().replace(/\s/g, "") === registration ? { ...current, ...fields } : current)} />
                   <EditorField
                     label="Make"
                     value={editForm.make}
@@ -1158,7 +1154,7 @@ export default function AdminFleetPage() {
                 <button
                   type="button"
                   onClick={() => void saveVehicle()}
-                  disabled={saving || deleting}
+                  disabled={saving || deleting || lookupBusy}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF6A00] px-5 py-3 text-sm font-bold text-white hover:bg-[#E55300] disabled:opacity-50"
                 >
                   {saving ? (

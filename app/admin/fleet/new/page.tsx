@@ -1,5 +1,6 @@
 "use client";
 import {adminFetch} from "@/lib/adminFetch";
+import DvlaRegistrationField from "@/components/admin/DvlaRegistrationField";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -8,7 +9,6 @@ import {
   CheckCircle2,
   Loader2,
   Plus,
-  Search,
   Truck,
 } from "lucide-react";
 
@@ -86,7 +86,7 @@ export default function AddFleetVehiclePage() {
   const [adminKey, setAdminKey] = useState(String("session"));
   const [form, setForm] = useState<FormState>(INITIAL_FORM);
   const [saving, setSaving] = useState(false);
-  const [lookupMessage, setLookupMessage] = useState("");
+  const [lookupBusy, setLookupBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -113,26 +113,9 @@ export default function AddFleetVehiclePage() {
     }));
   }
 
-  function normaliseRegistration(value: string) {
-    return value.toUpperCase().replace(/\s+/g, " ");
-  }
-
-  function handleRegistrationLookup() {
-    setError("");
-    setLookupMessage("");
-
-    if (!form.registration.trim()) {
-      setError("Enter a registration number first.");
-      return;
-    }
-
-    setLookupMessage(
-      "Vehicle lookup is ready for DVLA integration. Enter the vehicle details manually for now.",
-    );
-  }
-
   async function createVehicle(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (lookupBusy) return;
 
     if (!adminKey) {
       setError("Your admin session has expired. Sign in again.");
@@ -191,7 +174,6 @@ export default function AddFleetVehiclePage() {
           ? `${payload.vehicle.name} was added to the fleet.`
           : "Vehicle was added to the fleet.",
       );
-      setLookupMessage("");
       setForm(INITIAL_FORM);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (requestError) {
@@ -258,30 +240,7 @@ export default function AddFleetVehiclePage() {
 
         <div className="mt-7 space-y-5">
           <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)] md:items-start">
-            <ManualLabel required>Registration</ManualLabel>
-            <div>
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <input
-                  value={form.registration}
-                  onChange={(event) =>
-                    updateForm("registration", normaliseRegistration(event.target.value))
-                  }
-                  placeholder="Example: AB12 CDE"
-                  className="manual-input flex-1 uppercase"
-                />
-                <button
-                  type="button"
-                  onClick={handleRegistrationLookup}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-700 transition hover:border-orange-300 hover:bg-orange-50 hover:text-[#E55300]"
-                >
-                  <Search size={17} />
-                  Lookup
-                </button>
-              </div>
-              {lookupMessage ? (
-                <p className="mt-2 text-xs font-semibold text-slate-500">{lookupMessage}</p>
-              ) : null}
-            </div>
+            <div className="md:col-span-2"><DvlaRegistrationField value={form.registration} onChange={value => updateForm("registration", value)} onBusyChange={setLookupBusy} disabled={saving} onResult={(fields, registration) => setForm(current => current.registration.toUpperCase().replace(/\s/g, "") === registration ? { ...current, ...fields } : current)} /></div>
           </div>
 
           <ManualRow label="Vehicle Category" required>
@@ -308,6 +267,7 @@ export default function AddFleetVehiclePage() {
             <select value={form.fuelType} onChange={(event) => updateForm("fuelType", event.target.value)} className="manual-input">
               <option value="">Select fuel type</option>
               {FUEL_TYPES.map((fuelType) => <option key={fuelType} value={fuelType}>{fuelType}</option>)}
+              {form.fuelType && !FUEL_TYPES.some(v => v === form.fuelType) && <option value={form.fuelType}>{form.fuelType}</option>}
             </select>
           </ManualRow>
 
@@ -335,6 +295,7 @@ export default function AddFleetVehiclePage() {
             <select value={form.euroEmissionsStatus} onChange={(event) => updateForm("euroEmissionsStatus", event.target.value)} className="manual-input">
               <option value="">Select emissions status</option>
               {EURO_STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
+              {form.euroEmissionsStatus && !EURO_STATUSES.some(v => v === form.euroEmissionsStatus) && <option value={form.euroEmissionsStatus}>{form.euroEmissionsStatus}</option>}
             </select>
           </ManualRow>
         </div>
@@ -343,7 +304,7 @@ export default function AddFleetVehiclePage() {
           <Link href="/admin/fleet" className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white px-6 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-50">
             Cancel
           </Link>
-          <button type="submit" disabled={saving || !adminKey} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF6A00] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#E55300] disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="submit" disabled={saving || lookupBusy || !adminKey} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FF6A00] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#E55300] disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />}
             Add to Fleet
           </button>
