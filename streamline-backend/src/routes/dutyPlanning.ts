@@ -1,3 +1,4 @@
+import { paperDutyRouter } from "./paperDuty";
 import { loadUnfinishedShifts } from "../lib/unfinishedDriverShifts";
 import express from "express";
 import { Prisma } from "@prisma/client";
@@ -26,6 +27,8 @@ adminDutyRouter.use(async (req, res, next) => { try { res.locals.admin = await r
 driverDutyRouter.use(async (req, res, next) => { try { const driver = await authenticateDriver(req.headers.authorization); if (!driver) throw new DriverPortalError(401, "Sign in to the driver portal."); res.locals.driver = driver; next(); } catch (e) { res.status(e instanceof DriverPortalError ? e.status : 500).json({ error: "Driver sign-in required." }); } });
 const owner = (req: express.Request, res: express.Response, admin: boolean) => admin ? text(req.params.driverId, 100) : res.locals.driver.id as string;
 const dayOf = (req: express.Request) => validDay(text(req.query.date || req.body?.date, 10) || ukDateKey());
+
+adminDutyRouter.use("/:driverId/paper", paperDutyRouter);
 
 adminDutyRouter.get("/:driverId/context", wrap(async (req, res) => {
   const day = dayOf(req), context = await dutyContext(prisma, text(req.params.driverId, 100), day, text(req.query.bookingId, 100) || undefined);
@@ -114,10 +117,11 @@ async function read(req: express.Request, res: express.Response, admin: boolean)
     let basic = 0, timeHalf = 0, double = 0, dark = 0, awaiting = false, agency = "";
     for (let i = 0; i < 7; i++) {
       const date = new Date(Date.parse(week) + i * 86400000).toISOString().slice(0, 10), d = await readDuty(driverId, date);
-      const s = (d.timesheet?.payload || {}) as { startSignature?: string; endSignature?: string; signedBy?: string; comments?: string; agency?: string; payBands?: { basic: number; timeHalf: number; double: number }; actualStart?: string; actualFinish?: string; totals?: { night: number } };
+      const s = (d.timesheet?.payload || {}) as { startSignature?: string; endSignature?: string; source?: string; signedOnPaper?: boolean; signedBy?: string; comments?: string; agency?: string; payBands?: { basic: number; timeHalf: number; double: number }; actualStart?: string; actualFinish?: string; totals?: { night: number } };
       if (s.payBands) { basic += s.payBands.basic; timeHalf += s.payBands.timeHalf; double += s.payBands.double; } else if (s.endSignature) awaiting = true;
       dark += s.totals?.night || 0; agency ||= s.agency || "";
-      rows.push([new Date(date).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }), date, d.plan?.registration || "", (d.fields as { trailer?: string } | null)?.trailer || "", d.plan?.id.slice(0, 8) || "", clock(d.plan?.startsAt), clock(s.actualStart), s.startSignature ? s.signedBy || driver.name : "", clock(d.plan?.endsAt), clock(s.actualFinish), s.payBands ? elapsed(s.payBands.basic) : s.endSignature ? "Review" : "", s.payBands ? elapsed(s.payBands.timeHalf) : "", s.payBands ? elapsed(s.payBands.double) : "", s.totals ? elapsed(s.totals.night) : "", s.endSignature ? s.signedBy || driver.name : ""]);
+      rows.push([new Date(date).toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" }), date, d.plan?.registration || "", (d.fields as { trailer?: string } | null)?.trailer || "", d.plan?.id.slice(0, 8) || "", clock(d.plan?.startsAt), clock(s.actualStart), (s.startSignature || s.source === "PAPER" && s.signedOnPaper) ? s.signedBy || driver.name : "", clock(d.plan?.endsAt), clock(s.actualFinish), s.payBands ? elapsed(s.payBands.basic) : s.endSignature ? "Review" : "", s.payBands ? elapsed(s.payBands.timeHalf) : "", s.payBands ? elapsed(s.payBands.double) : "", s.totals ? elapsed(s.totals.night) : "", (s.endSignature || s.source === "PAPER" && s.signedOnPaper) ? s.signedBy || driver.name : ""]);
+      if (s.source === "PAPER" && s.signedOnPaper) footer.push(`${date}: signatures are retained on the original signed paper scan.`);
       if (s.startSignature) { footer.push(`${date} start signature`); signs.push(s.startSignature); } if (s.endSignature) { footer.push(`${date} finish signature`); signs.push(s.endSignature); } if (s.comments) footer.push(`${date}: ${s.comments}`);
     }
     res.json(pdfResult(`timesheet-week-ending-${end}.pdf`, await timeFormPdf(driver.name, end, agency, rows, [`Basic total ${elapsed(basic)} | Time and half ${elapsed(timeHalf)} | Double time ${elapsed(double)} | Dark 18–06 ${elapsed(dark)}${awaiting ? " | Some pay bands await office review" : ""}`, ...footer, "Pay bands require office approval against the agreed pay policy; these do not change invoices or payroll."], signs))); return;
@@ -128,7 +132,8 @@ async function read(req: express.Request, res: express.Response, admin: boolean)
   const versions = signed?.shiftVersions as { id: string; revision: number }[] | undefined;
   const dayShifts = data.shifts.filter(s => ukDateKey(s.startedAt) === day);
   const requiresResign = !!signed?.endSignature && (versions ? versions.length !== dayShifts.length || dayShifts.some(s => !versions.some(v => v.id === s.id && v.revision === s.revision)) : dayShifts.length !== 1 || dayShifts[0]?.id !== signed.shiftId || dayShifts[0]?.revision !== signed.shiftRevision);
-  res.json({ ...data, timesheet: data.timesheet ? { ...data.timesheet, payload: { ...signed, requiresResign } } : null, driverName: driver.name, unfinishedShifts: unfinished });
+  const paperIssued = !!await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `PAPER_ISSUE:${driverId}:${day}` } });
+  res.json({ ...data, paperIssued, timesheet: data.timesheet ? { ...data.timesheet, payload: { ...signed, requiresResign } } : null, driverName: driver.name, unfinishedShifts: unfinished });
 }
 adminDutyRouter.get("/:driverId/sheet", wrap(async (req, res) => read(req, res, true)));
 driverDutyRouter.get("/sheet", wrap(async (req, res) => read(req, res, false)));
@@ -180,7 +185,7 @@ adminDutyRouter.post("/:driverId/timesheet-review", wrap(async (req, res) => {
     const row = await tx.driverOfficeRecord.findUniqueOrThrow({ where: { recordKey: `DUTY_TIMESHEET:${text(req.params.driverId, 100)}:${dayOf(req)}` } });
     if (row.revision !== req.body.revision) throw new DriverPortalError(409, "Timesheet changed. Refresh before approving.");
     const p = row.payload as { endSignature?: string; shiftId: string; shiftRevision: number; totals: { working: number }; [k: string]: unknown };
-    if (!p.endSignature) throw new DriverPortalError(409, "Driver must sign the completed timesheet first.");
+    if (!p.endSignature && !(p.source === "PAPER" && p.signedOnPaper && p.paperScanId)) throw new DriverPortalError(409, "Driver must sign the completed timesheet first.");
     const shift = await tx.driverShift.findUniqueOrThrow({ where: { id: p.shiftId } });
     if (shift.revision !== p.shiftRevision) throw new DriverPortalError(409, "Actual hours were amended. A fresh driver review is required.");
     if (bands.basic + bands.timeHalf + bands.double !== Math.round(p.totals.working)) throw new DriverPortalError(400, "Pay band minutes must equal recorded working minutes. Paid breaks/allowances remain in the existing pay-policy flow.");

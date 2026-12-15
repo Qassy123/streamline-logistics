@@ -1,3 +1,4 @@
+import { prepareAssignedPaper } from "../lib/paperDuty";
 import { assertNoUnfinishedShift } from "../lib/unfinishedDriverShifts";
 import { Prisma } from "@prisma/client";
 import { Router } from "express";
@@ -140,7 +141,8 @@ router.post("/:customerId/shifts", async (req, res) => {
     }
     return booking;
   });
-  return res.status(201).json({ id: result.id, reference: result.reference });
+  const paperSheet = result.driverId ? await prepareAssignedPaper(result.driverId, result.collectionDate.toISOString().slice(0, 10), access.admin?.id || "ADMIN") : null;
+  return res.status(201).json({ id: result.id, reference: result.reference, paperSheet });
 });
 
 router.post("/:customerId/shifts/:id/cancel", async (req, res) => {

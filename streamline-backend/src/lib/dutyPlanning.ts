@@ -69,6 +69,8 @@ export async function dutyContext(db: Prisma.TransactionClient | typeof prisma, 
   const priorShifts = await db.driverShift.findMany({ where: { driverId, startedAt: { lt: new Date(Date.parse(day) + 86400000) }, OR: [{ endedAt: { gt: new Date(Date.parse(day) - 86400000) } }, { endedAt: null }] }, include: { activities: { where: { active: true }, orderBy: { startedAt: "asc" } } }, take: 100 });
   const existing = await db.driverOfficeRecord.findUnique({ where: { recordKey: key(driverId, day, "DUTY_PLAN") } });
   const otherPlans = await db.driverOfficeRecord.findMany({ where: { driverId, kind: "DUTY_PLAN", recordKey: { not: key(driverId, day, "DUTY_PLAN") } }, orderBy: { recordKey: "desc" }, take: 367 });
+  const paperPlans = await db.driverOfficeRecord.findMany({ where: { driverId, kind: "PAPER_ISSUE", recordKey: { not: `PAPER_ISSUE:${driverId}:${day}` } }, orderBy: { recordKey: "desc" }, take: 367 });
+  for (const paper of paperPlans) { const p = (paper.payload as unknown as { plan?: DutyPlan }).plan; if (p && !otherPlans.some(r => (r.payload as unknown as DutyPlan).day === p.day)) otherPlans.push({ ...paper, payload: jsonValue(p) as Prisma.JsonValue }); }
   if (otherPlans.length >= 367) throw new DriverPortalError(409, "Archive/review old duty plans before calculating this long history.");
   const history = await db.driverShift.findMany({ where: { driverId, startedAt: { lt: new Date(Date.parse(day) + 86400000) }, OR: [{ endedAt: { gt: new Date(Date.parse(day) - 18 * 7 * 86400000) } }, { endedAt: null }] }, include: { activities: { where: { active: true }, orderBy: { startedAt: "asc" } } }, orderBy: { startedAt: "asc" }, take: 1001 });
   if (history.length > 1000) throw new DriverPortalError(409, "Too many shift records to calculate a complete duty history.");
@@ -233,7 +235,8 @@ export async function storeDuty(tx: Prisma.TransactionClient, plan: DutyPlan, ac
 export async function readDuty(driverId: string, day: string) {
   validDay(day);
   const record = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: key(driverId, day, "DUTY_PLAN") } });
-  const plan = record?.payload as unknown as DutyPlan | undefined;
+  const paper = !record ? await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `PAPER_ISSUE:${driverId}:${day}` } }) : null;
+  const plan = (record?.payload || (paper?.payload as unknown as { plan?: DutyPlan } | undefined)?.plan) as unknown as DutyPlan | undefined;
   const from = new Date(day), until = new Date(+from + 2 * 86400000);
   const shifts = await prisma.driverShift.findMany({ where: { driverId, startedAt: { lt: until }, OR: [{ endedAt: { gt: from } }, { endedAt: null }] }, include: { activities: { where: { active: true }, orderBy: { startedAt: "asc" } } }, take: 50 });
   const jobs = plan ? await prisma.booking.findMany({ where: { id: { in: plan.bookingVersions.map(b => b.id) }, driverId }, select: { id: true, status: true, vehicleId: true, estimatedStartTime: true, estimatedEndTime: true, driverAssignedAt: true, driverStops: { select: { id: true, address: true, arrivedAt: true, completedAt: true } } } }) : [];

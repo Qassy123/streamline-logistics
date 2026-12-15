@@ -4,6 +4,7 @@ import path from "path";
 import { DriverPortalError } from "./driverPortal";
 import { nightMinutes } from "./dutyRules";
 import type { DutyPlan } from "./dutyPlanning";
+import type { PaperIssue, PaperActual } from "./paperDuty";
 
 export const preUseItems = [
   ["SAFETY_FEATURES", "Understand fitted safety features / park brake warning"],
@@ -114,4 +115,34 @@ export function timeFormPdf(driver: string, weekEnding: string, agency: string, 
   const widths = [34, 48, 59, 42, 55, 52, 52, 68, 52, 52, 47, 45, 45, 55, 68];
   return formPdf("DAILY TIME SHEET", true, [`Driver: ${driver}    Week ending: ${weekEnding}    Agency: ${agency || "—"}`, "Actual activities and signatures are recorded separately from planned duty. Pay follows the agreed employee policy."],
     { columns: ["Day", "Date", "Veh reg", "Trailer", "Route", "Planned start", "Actual start", "Signature start", "Planned finish", "Actual finish", "Basic paid hrs", "OT @1.5", "OT @2.0", "Dark 18–06", "Signature finish"], widths: widths.map(w => w * (841.89 - 48) / widths.reduce((a, b) => a + b, 0)), rows }, footer, signatures);
+}
+
+const identity = (issue: PaperIssue) => `Driver: ${issue.plan.driverName}    Vehicle: ${issue.plan.registration} (${issue.plan.vehicleCategory})    Duty date: ${issue.plan.day}`;
+export function paperRoutePdf(issue: PaperIssue, actual?: PaperActual & { enteredBy?: string }) {
+  const p = issue.plan, rows: string[][] = [];
+  for (const row of p.rows) {
+    const stop = actual?.stops.find(s => s.bookingId === row.bookingId && s.label.trim().toLowerCase() === row.label.trim().toLowerCase() && s.address.trim().toLowerCase() === row.address.trim().toLowerCase());
+    rows.push([row.customer || "", row.reference || "", row.label, row.address, clock(row.startsAt), clock(row.endsAt), clock(stop?.arrival), clock(stop?.departure)]);
+  }
+  if (!issue.returnEstimated) rows.push(["", "", "Return to depot - driver records journey and finish", issue.depot, "", "", "", actual ? clock(actual.actualFinish) : ""]);
+  if (actual) for (const stop of actual.stops.filter(s => !p.rows.some(r => r.bookingId === s.bookingId && r.label.trim().toLowerCase() === s.label.trim().toLowerCase() && r.address.trim().toLowerCase() === s.address.trim().toLowerCase()))) rows.push([issue.jobs.find(j => j.id === stop.bookingId)?.customer || "", issue.jobs.find(j => j.id === stop.bookingId)?.reference || "", stop.label, stop.address, "", "", clock(stop.arrival), clock(stop.departure)]);
+  if (!actual) for (const job of issue.jobs.filter(j => j.commercial)) for (let i = 0; i < 8; i++) rows.push([job.customer, job.reference, `Stop ${i + 1}`, "", "", "", "", ""]);
+  if (!actual && issue.jobs.some(j => !j.commercial)) for (let i = 0; i < 2; i++) rows.push(["", "", "Additional stop / notes", "", "", "", "", ""]);
+  const f = actual?.fields;
+  return formPdf(actual ? "COMPLETED DRIVER ROUTE SHEET" : p.issues.length ? "ROUTE SHEET - PLANNING EXCEPTIONS" : "DRIVER ROUTE SHEET - COMPLETE IN PEN", true,
+    [identity(issue), `Sheet: ${issue.id.slice(0, 8)}    Planned duty: ${clock(p.startsAt)} to ${clock(p.endsAt)}${!issue.returnEstimated ? " + return travel (timing to be recorded)" : " including return travel"}`, `Return depot: ${issue.depot}`, `Mileage start: ${f?.odoStart || "________________"}    Mileage finish: ${f?.odoEnd || "________________"}    Fuel E.O.S: ${f?.fuel || "____________"}    AdBlue E.O.S: ${f?.adBlue || "____________"}`],
+    { columns: ["Customer", "Booking", "Activity / stop", "Address", "Planned arrival / start", "Planned departure / finish", "Actual arrival", "Actual departure"], widths: [85, 55, 160, 210, 72, 72, 70, 70].map(n => n * (841.89 - 48) / 794), rows },
+    [issue.jobs.some(j => j.commercial) ? `Booked commercial shifts: ${issue.jobs.filter(j => j.commercial).map(j => `${j.reference}: ${j.bookedHours} hours, ${clock(j.startsAt)}-${clock(j.endsAt)}`).join("; ")}.` : "Booked business / trade stops and planned timings are shown above.", "Breaks shown are planned allowances. Record actual driving, other work, breaks and return travel on the time sheet. Never count a planned break as taken.", ...issue.warnings.map(w => `Planning note: ${w}`), actual ? `Actual duty: ${clock(actual.actualStart)} to ${clock(actual.actualFinish)}. Entered by: ${actual.enteredBy || "Office"}. Original signed paper is retained with this record.` : "Driver start signature: ____________________    Driver finish signature: ____________________    Date: ________________"]);
+}
+export function paperCheckPdf(issue: PaperIssue) {
+  return formPdf("PERSONALISED VEHICLE PRE-USE CHECK", false, [identity(issue), `Sheet: ${issue.id.slice(0, 8)}    Vehicle category: ${issue.plan.vehicleCategory}`, "Complete before using this vehicle. PASS / DEFECT / N/A; report defects immediately."],
+    { columns: ["Check every shift", "Result", "Notes"], widths: [350, 65, 132], rows: checkList(issue.plan.vehicleCategory).map(i => [i.label, "", ""]) },
+    ["Defect report / reference: ______________________________________________________________", "I have checked this vehicle and reported defects under company procedures.", "Driver signature: __________________________    Check time / date: ________________________", "Complete a fresh check whenever the vehicle changes. Unsafe vehicles must not be driven."]);
+}
+export function paperTimePdf(issue: PaperIssue, actual?: PaperActual & { enteredBy?: string }) {
+  const rows = actual ? actual.activities.map(a => [a.kind, clock(a.startsAt), clock(a.endsAt), elapsed((Date.parse(a.endsAt) - Date.parse(a.startsAt)) / 60000), ""]) : Array.from({ length: 9 }, () => ["", "", "", "", ""]);
+  return formPdf(actual ? "COMPLETED ACTUAL DUTY TIME SHEET" : "DAILY TIME SHEET - COMPLETE IN PEN", true,
+    [identity(issue), `Sheet: ${issue.id.slice(0, 8)}    Planned start: ${clock(issue.plan.startsAt)}    Planned finish: ${clock(issue.plan.endsAt)}${!issue.returnEstimated ? " + return travel" : ""}`, `Depot: ${issue.depot}. Duty ends after the return journey. Record every period in order with no gaps.`],
+    { columns: ["Activity: DRIVING / OTHER WORK / BREAK / POA", "Actual start (date + time)", "Actual finish (date + time)", "Duration", "Notes / duties"], widths: [230, 130, 130, 80, 224], rows },
+    ["Actual duty start: __________________    Actual duty finish (after depot return): __________________", `Trailer start / finish: ${actual?.fields.trailer || "____________"} / ${actual?.fields.trailerEnd || "____________"}    Fuel drawn: ${actual?.fields.fuelDrawn || "____________"}    AdBlue drawn: ${actual?.fields.adBlueDrawn || "____________"}`, actual ? `Signed original attached. Office transcription by ${actual.enteredBy || "Office"}; planned timings have not been substituted for actual records.` : "Start signature: ______________________    Finish signature: ______________________    Date: ______________", "Actual breaks and driving determine the hours record. HGV tachograph requirements remain separate."]);
 }

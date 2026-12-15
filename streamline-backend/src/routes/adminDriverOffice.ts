@@ -281,20 +281,21 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 
 router.post("/files", route(async (req, res, admin) => {
   if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) throw new DriverPortalError(503, "Document storage is not configured.");
   await new Promise<void>((resolve, reject) => upload.single("file")(req, res, err => err ? reject(new DriverPortalError(400, "Choose one file up to 12 MB.")) : resolve()));
-  const file = req.file, slot = text(req.body.slot), template = req.body.template === "true";
-  if (!file || !["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.mimetype) || (!template && !documentSlots.includes(slot as typeof documentSlots[number]))) throw new DriverPortalError(400, "Choose a supported image or PDF and document type.");
-  if (!template && file.mimetype === "application/pdf") throw new DriverPortalError(400, "Driver profile documents must be images.");
+  const file = req.file, slot = text(req.body.slot), template = req.body.template === "true", paper = req.body.paper === "true", paperDriverId = text(req.body.driverId, 100);
+  if (paper && (!paperDriverId || !await prisma.driver.count({ where: { id: paperDriverId } }))) throw new DriverPortalError(400, "Choose the driver for the signed paper upload.");
+  if (!file || !["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.mimetype) || (!template && !paper && !documentSlots.includes(slot as typeof documentSlots[number]))) throw new DriverPortalError(400, "Choose a supported image or PDF and document type.");
+  if (!template && !paper && file.mimetype === "application/pdf") throw new DriverPortalError(400, "Driver profile documents must be images.");
   if (template && file.mimetype === "image/webp") throw new DriverPortalError(400, "Choose a PDF, JPEG or PNG template.");
   cloudinary.config({ cloud_name: process.env.CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY, api_secret: process.env.CLOUDINARY_API_SECRET, secure: true });
   const asset = await new Promise<{ public_id: string; resource_type: string }>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({ folder: "streamline-logistics/driver-office", type: "authenticated", resource_type: file.mimetype === "application/pdf" ? "raw" : "image" }, (error, result) => error || !result ? reject(new DriverPortalError(502, "Document upload failed.")) : resolve(result)); stream.end(file.buffer);
   });
-  const record = await prisma.driverOfficeRecord.create({ data: { kind: template ? "TEMPLATE" : "DOCUMENT", recordKey: crypto.randomUUID(), createdBy: admin.id,
+  const record = await prisma.driverOfficeRecord.create({ data: { kind: paper ? "PAPER_FILE" : template ? "TEMPLATE" : "DOCUMENT", ...(paper ? { driverId: paperDriverId } : {}), recordKey: crypto.randomUUID(), createdBy: admin.id,
     payload: { publicId: asset.public_id, resourceType: asset.resource_type, mimeType: file.mimetype, name: file.originalname.slice(0, 200), slot } } });
   res.json({ id: record.id, name: file.originalname });
 }));
 router.get("/files/:id", route(async (req, res) => {
-  const r = await prisma.driverOfficeRecord.findFirst({ where: { id: id(req.params.id), kind: { in: ["DOCUMENT", "TEMPLATE", "PAYSLIP_FILE"] } } });
+  const r = await prisma.driverOfficeRecord.findFirst({ where: { id: id(req.params.id), kind: { in: ["DOCUMENT", "TEMPLATE", "PAYSLIP_FILE", "PAPER_FILE"] } } });
   if (!r) throw new DriverPortalError(404, "Document not found.");
   const p = r.payload as { publicId: string; resourceType: "image" | "raw"; mimeType: string };
   cloudinary.config({ cloud_name: process.env.CLOUDINARY_CLOUD_NAME, api_key: process.env.CLOUDINARY_API_KEY, api_secret: process.env.CLOUDINARY_API_SECRET, secure: true });

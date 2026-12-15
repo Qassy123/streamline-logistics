@@ -1,3 +1,4 @@
+import { prepareAssignedPaper } from "../lib/paperDuty";
 import { assertNoUnfinishedShift } from "../lib/unfinishedDriverShifts";
 import { approvePreparedDuty, storeDuty } from "../lib/dutyPlanning";
 import { jsonValue, licensedFor, profileGroups } from "../lib/driverOfficeRules";
@@ -349,7 +350,8 @@ export const assignDriverJob = route(async (req, res) => {
     await reconcileVan(tx, vehicleId);
     return tx.booking.findUniqueOrThrow({ where: { id: booking.id }, include: driverJobInclude });
   });
-  res.json({ job, message: "Job and van manually assigned. The driver can now acknowledge the job." });
+  const paperSheet = await prepareAssignedPaper(driverId, job.collectionDate.toISOString().slice(0, 10), res.locals.fleetActor?.id || "ADMIN");
+  res.json({ job, paperSheet, message: "Job and van assigned. Personalised paper sheets are prepared automatically; the driver can acknowledge the job." });
 });
 router.post("/:id/assign-job", assignDriverJob);
 

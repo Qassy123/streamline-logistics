@@ -122,6 +122,7 @@ const prisma = {
   payment: { create: async ({ data }) => { payments.push(data); } },
 };
 load("routes/adminCommercialAllocations.ts", {
+  "../lib/paperDuty": { prepareAssignedPaper: async () => ({ ready: true }) },
   "../lib/unfinishedDriverShifts": { assertNoUnfinishedShift: async () => {} },
   express: { Router: () => ({
     use() {}, get() {}, post: (route, handler) => routes.set(route, handler),
