@@ -170,6 +170,9 @@ export async function calculateGoogleRoute(coordinates: GoogleCoordinates[]): Pr
   // between batches so long multi-drop routes retain every ordered leg.
   for (let start = 0; start < coordinates.length - 1; start += 26) {
     const batch = coordinates.slice(start, start + 27);
+    // Different address spellings can resolve to the exact same point. There is
+    // no driving leg in that case; Google's zero route can omit distanceMeters.
+    if (batch.every(([lng, lat]) => lng === batch[0][0] && lat === batch[0][1])) continue;
     const waypoint = ([longitude, latitude]: GoogleCoordinates) => ({ location: { latLng: { latitude, longitude } } });
     const data = await request("https://routes.googleapis.com/directions/v2:computeRoutes", {
       method: "POST",

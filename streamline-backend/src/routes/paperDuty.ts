@@ -7,10 +7,11 @@ import { DEFAULT_DEPOT, depotSchema, paperActualSchema, preparePaperIssue, saveP
 import { paperRoutePdf, paperTimePdf, paperCheckPdf } from "../lib/dutyForms";
 import { pdfResult } from "../lib/operationalSheets";
 import { z } from "zod";
+import { GoogleMapsError } from "../lib/googleMaps";
 export const paperDutyRouter = express.Router({ mergeParams: true });
 const wrap = (fn: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler => async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  try { await fn(req, res); } catch (e) { const status = e instanceof DriverPortalError ? e.status : e instanceof z.ZodError ? 400 : 500; if (status === 500) console.error("Paper duty failed", e); res.status(status).json({ error: e instanceof DriverPortalError ? e.message : e instanceof z.ZodError ? e.issues.map(i => `${i.path.join(".")}: ${i.message}`).join("; ") : "Unable to save the paper duty. Reload before retrying." }); }
+  try { await fn(req, res); } catch (e) { const status = e instanceof DriverPortalError || e instanceof GoogleMapsError ? e.status : e instanceof z.ZodError ? 400 : 500; if (status === 500) console.error("Paper duty failed", e); res.status(status).json({ error: e instanceof DriverPortalError || e instanceof GoogleMapsError ? e.message : e instanceof z.ZodError ? e.issues.map(i => `${i.path.join(".")}: ${i.message}`).join("; ") : "Unable to save the paper duty. Reload before retrying." }); }
 };
 const ids = (req: express.Request) => ({ driverId: text(req.params.driverId, 100), date: validDay(text(req.query.date || req.body?.date, 10)) });
 paperDutyRouter.get("/", wrap(async (req, res) => {
