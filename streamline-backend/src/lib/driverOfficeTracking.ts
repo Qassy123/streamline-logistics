@@ -9,13 +9,13 @@ const pending = new Map<string, Promise<Cache>>();
 export async function officeTracking(bookingId: string, customerId?: string) {
   const booking = await prisma.booking.findFirst({ where: { id: bookingId, ...(customerId ? { userId: customerId } : {}) }, include: {
     driver: { select: { id: true, name: true, active: true, portalOnDuty: true, vehicleId: true } },
-    vehicle: { select: { registration: true } }, driverLocations: { orderBy: { createdAt: "desc" }, take: 1 },
+    vehicle: { select: { registration: true, gpsDeviceId: true } },
     driverStops: { orderBy: { sequence: "asc" } },
   } });
   if (!booking) throw new OfficeTrackingError(404, "Booking not found.");
   const shift = booking.driverId ? await prisma.driverShift.findFirst({ where: { driverId: booking.driverId, endedAt: null, activities: { some: { active: true, endedAt: null, kind: { in: ["WORK", "DRIVING", "OTHER_WORK"] } } } } }) : null;
   const eligible = driverEligible(booking, new Set(shift && booking.driverId ? [booking.driverId] : []));
-  const state = customerId ? customerTracking(booking, eligible) : trackingState(booking, eligible);
+  const state = await (customerId ? customerTracking(booking, eligible) : trackingState(booking, eligible));
   const remaining = booking.driverStops.filter(s => s.status !== "COMPLETED");
   let estimates: Cache | undefined;
   if (state.trackingLive && state.latestLocation && remaining.length) {

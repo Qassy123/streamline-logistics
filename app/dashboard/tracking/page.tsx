@@ -802,7 +802,7 @@ function LiveStatusPanel({
           <SmallStat label="Last updated" value={formatTime(location.createdAt)} />
           <SmallStat
             label="Tracking"
-            value={trackingLive ? "Recent phone GPS" : booking.locationState === "STALE" ? "Stale phone GPS" : booking.locationState === "PAUSED" ? "Sharing paused" : "No live GPS"}
+            value={trackingLive ? "Recent tracker GPS" : booking.locationState === "STALE" ? "Stale tracker GPS" : booking.locationState === "PAUSED" ? "Sharing paused" : "No live GPS"}
           />
           <SmallStat
             label="Shipment stage"
@@ -945,7 +945,7 @@ function MapPanel({
               <MapStat
                 icon={<Truck size={18} />}
                 label="Tracking"
-                value={trackingLive ? "Recent phone GPS" : booking.locationState === "STALE" ? "Stale phone GPS" : booking.locationState === "PAUSED" ? "Sharing paused" : "No live GPS"}
+                value={trackingLive ? "Recent tracker GPS" : booking.locationState === "STALE" ? "Stale tracker GPS" : booking.locationState === "PAUSED" ? "Sharing paused" : "No live GPS"}
                 highlight={trackingLive}
               />
             </div>

@@ -4,17 +4,17 @@ Prepared 11 October 2026. Phase 5 implementation and Phase 6 automated verificat
 
 ## Behavior
 
-- Drivers enable phone sharing explicitly from an accepted, started job while clocked in to a working activity with its assigned van. Browser permission is required. Fresh updates are sent approximately every 15 seconds.
-- Hiding the portal or losing connectivity clears the watcher, its timer and unsent coordinates. Returning does not restart collection. Use **Resume phone sharing**. No GPS is queued for offline replay.
-- A break, rest, POA or shift end closes the server sharing session. Returning to work requires enabling it again. Job status, assignments and attendance/pay calculations retain their existing rules.
-- GPS readings carry capture time, server receipt time, driver, van and assignment snapshot. A reassignment cannot reuse a previous assignment's point. GPS older than two minutes is stale, even when a later receipt exists.
-- Dispatch gets a staff-authenticated map at `/admin/tracking`, with up to 25 active vans per page, booking, driver, next destination, accuracy and capture time. Blue points are recent; amber points are last known. Existing booking tracking tools remain in an expandable section.
+- Tracking was switched to Fleetalyse on 17 December 2026. See [Fleetalyse setup](fleetalyse-tracking.md) for the current setup and acceptance checks.
+- Vehicle positions come from the server-side Fleetalyse API. The driver portal does not request browser location access or upload coordinates. Retired upload endpoints return HTTP 410.
+- Customer visibility requires the active assigned journey and a working driver activity. Break/rest/POA hides customer location; resuming work restores eligible reads without a sharing button. Admin fleet tracking shows vehicle reports independently of an open driver portal.
+- Capture timestamps determine freshness. Reports older than two minutes are last known. Invalid, undated or placeholder coordinates never become map pins.
+- Dispatch gets a staff-authenticated Fleetalyse map at /admin/tracking with vehicle, assigned driver/job, next destination, speed, direction and capture time. Unmatched trackers are shown separately for setup/testing.
 - Staff access uses the existing SUPER_ADMIN, OFFICE_MANAGER or DISPATCHER accounts. The map does not accept a customer token or legacy shared admin key.
 - Customer account tracking remains restricted to the booking owner. Public share links are booking-specific, read-only and expire after 24 hours. **Create new 24-hour customer link** revokes the previous link and displays the new URL; **Copy link** is a separate action for mobile clipboard compatibility.
-- Public links expose only that booking's status, safe visible timeline and latest authorized point. They expose no addresses, driver contact details, location history, account credentials or private delivery evidence. Stopped, off-duty, reassigned, inactive or expired/revoked-driver-session location is hidden from customers.
+- Public links expose only that booking's status, safe visible timeline and latest authorized point. They expose no addresses, driver contact details, location history, account credentials or private delivery evidence. Stopped, off-duty, reassigned or inactive-driver location is hidden from customers. Hardware tracking does not depend on an open driver browser session.
 - Legacy `/driver-tracking/[token]` and `/internal-tracking` pages point to the authenticated portals. They cannot collect or submit GPS anonymously.
 - The existing website preview Basic-auth login still gates frontend pages, including tracking links. During preview, test recipients need that existing preview login. Public launch configuration remains a separate release step; backend booking-token validation remains required.
-- Arrival times are labeled **planned arrival**. Live ETA and hardware GPS are explicitly unavailable. No new paid service or package is required. The fleet map uses already installed Leaflet and standard OpenStreetMap tiles; existing Google embeds remain optional for customer maps.
+- Arrival times remain labelled as planned arrival on the fleet map. Delivery progress may show Google route estimates from a fresh eligible tracker position. No additional tracking package is needed.
 - The six-hour rule is preserved: a 09:00 booking/allocation reserves until at least 15:00, or its longer recorded end. This release does not shorten or extend that established minimum.
 
 ## Schema and retention
@@ -33,7 +33,7 @@ Existing points and booking history are retained. Legacy points without the assi
 
 Map visibility is limited to points from the last 30 days, and customer views never expose unrestricted history. Raw GPS retention preserves at least 366 days of operational history. Maintenance deletion is **dry-run by default**, limited to old points on COMPLETED/CANCELLED/EXPIRED bookings. Open jobs and configured held bookings are excluded. Bookings, inspections, handovers, photographs, POD, shifts and audit records are never deleted by this script. Any applied GPS pruning records an audit summary and processes at most 10,000 points per run.
 
-Optional backend environment variable: `TRACKING_RETENTION_HOLD_BOOKING_IDS`, a comma-separated list of booking IDs whose GPS must be held. No new required environment variables. Existing API URLs, database, driver/staff authentication, Google map key and Cloudinary configuration remain applicable. Do not reduce required history or run deletion before reviewing company retention/holds. No automatic cleanup scheduler was created.
+Optional backend environment variable: `TRACKING_RETENTION_HOLD_BOOKING_IDS`, a comma-separated list of booking IDs whose GPS must be held. FLEETALYSE_API_KEY is now required for tracking; keep it on the backend only. Existing API URLs, database, driver/staff authentication, Google map key and Cloudinary configuration remain applicable. Do not reduce required history or run deletion before reviewing company retention/holds. No automatic cleanup scheduler was created.
 
 For the tile provider's attribution, caching and usage rules, see the [OpenStreetMap tile policy](https://operations.osmfoundation.org/policies/tiles/). The fleet map uses normal browser tile requests, attribution and caching, without offline downloading or prefetching.
 
@@ -102,7 +102,7 @@ Use a clearly labeled test booking, assigned test driver and safe test van. Make
 
 | Area | Test and expected result | Current evidence |
 | --- | --- | --- |
-| Driver authentication | Signed-out job routes denied; disabled and expired sessions denied; logout closes device collection; customer location hidden when no valid driver session remains | Automated; live recheck pending |
+| Driver authentication | Signed-out job routes denied; disabled and expired sessions denied; hardware reporting continues independently; customer location hidden when the driver is off duty | Automated; live recheck pending |
 | Staff authentication | Dispatcher can view map; accounts-only role denied; expired staff session clears protected view | Automated; live recheck pending |
 | Customer authentication | Account A cannot view account B's tracking, bookings, invoices or private evidence | Tracking automated; full account/invoice live checks pending |
 | Clock-in/break/rest/clock-out | Start shift without a van, several breaks, resume, rest/POA, shift end; active delivery prevents clock-out; server intervals retained | Automated; live recheck pending |
@@ -113,9 +113,9 @@ Use a clearly labeled test booking, assigned test driver and safe test van. Make
 | Daily inspections | All required results; saved draft; normal submission green receipt; safety-critical brakes hold; dispatch acknowledgement then separate resolution | Normal receipt and unsafe hold confirmed in screenshots; draft/retry/resolve live checks pending |
 | Collection/delivery evidence | Complete collection with goods photos, each drop with photo/name/signature, damaged/refused exception reviewed before completion; wrong driver/stop/upload denied | Automated; **Phase 4 live pilot was postponed** |
 | Private photo links and evidence PDF | Authorized signed photo opens; unauthorized/expired link fails; original evidence and review history retained in PDF | Automated ownership tests; actual photo/PDF pilot pending |
-| Phone GPS | Safely parked: enable permission on real phone and started job; position/accuracy/capture time appear on staff map and customer views | Automated service/state tests; real GPS pilot pending |
-| GPS stop/stale/background | Stop hides customer point; hiding/offline clears watcher; foreground requires Resume; last-known point becomes stale after two minutes without new capture; break/rest ends session | Automated; real Chrome/Safari/Android/iOS pilot pending |
-| GPS assignment/session boundaries | Reassign van/driver, revoke/expire driver session or disable account; old point must not appear as current location on the new assignment/customer view | Automated; live recheck pending |
+| Vehicle tracker | Fit SIM and power FMC003 after software setup; check registration, timestamp, location, speed and direction | Hardware pilot pending |
+| Tracker freshness | Unplugged device shows waiting/last known; reports older than two minutes are stale; closing the driver browser does not stop hardware reporting | Hardware pilot pending |
+| GPS assignment/session boundaries | Reassign van/driver, end driver duty or disable account; old point must not appear as current location on the new assignment/customer view | Automated; live recheck pending |
 | Private share link | Copy new 24-hour URL; only its booking shown; wrong token/ref fail; rotate revokes old URL; expired URL has no map/history; link cannot submit GPS | Automated; real link/clipboard pilot pending |
 | Website preview access | Open the frontend tracking URL with the existing preview login; verify the approved launch configuration before using links with real customers | Existing Basic-auth middleware retained; launch acceptance pending |
 | Fleet map and customer maps | Blue versus amber markers, popup, accuracy circle, pan/zoom, pagination, planned arrival label; OSM attribution visible; existing Google key or fallback link works | Layout checks only; connected map pilot pending |

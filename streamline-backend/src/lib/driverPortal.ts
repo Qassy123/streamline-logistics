@@ -347,7 +347,7 @@ export async function performDriverAction(input: {
         if (unsafeCheck) throw new DriverPortalError(409, "This van has an unresolved unsafe defect. Contact dispatch.");
         const other = await tx.booking.findFirst({ where: { driverId: input.driverId, id: { not: booking.id }, status: BookingStatus.IN_PROGRESS } });
         if (other) throw new DriverPortalError(409, "Finish your current job before starting another.");
-        await tx.booking.update({ where: { id: booking.id }, data: { driverJourneyStartedAt: new Date(), status: BookingStatus.IN_PROGRESS } });
+        await tx.booking.update({ where: { id: booking.id }, data: { driverJourneyStartedAt: new Date(), trackingStartedAt: new Date(), trackingEndedAt: null, status: BookingStatus.IN_PROGRESS } });
         if (next) {
           await tx.driverStop.update({ where: { id: next.id }, data: { status: DriverStopStatus.EN_ROUTE, enRouteAt: new Date() } });
           title = `${next.label} en route`;

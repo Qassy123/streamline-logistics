@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CalendarDays, ClipboardList, Loader2, MoreHorizontal, Phone, Truck, Menu, ChevronDown } from "lucide-react";
 
-import { pausePhoneTracking } from "@/lib/driverPhoneTracking";
 import workspaceStyles from "./DriverWorkspace.module.css";
 import DriverPasswordSetup from "./DriverPasswordSetup";
 
@@ -119,7 +118,6 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
   const lifecycle = useRef(0);
 
   const invalidate = useCallback(() => {
-    if (driverIdRef.current) pausePhoneTracking(driverIdRef.current, "Location sharing paused because your driver session ended.");
     driverIdRef.current = ""; tokenRef.current = ""; discardSession();
     for (const abort of pending.current) abort.abort();
     if (mounted.current) { setDriver(null); setUnreadNotifications(0); setChecking(true); }
@@ -170,8 +168,6 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
         if (!data.driver?.id || !data.driver.active) { invalidate(); return; }
         driverIdRef.current = data.driver.id;
         passwordRequired.current = data.driver.mustChangePassword === true;
-        if (passwordRequired.current) pausePhoneTracking(data.driver.id, "Set your personal password before using the driver portal.");
-        if (!data.driver.onDuty) pausePhoneTracking(data.driver.id, "Your shift is off duty. Phone collection stopped on this device.");
         setDriver(data.driver); setSessionStale(false); setError("");
         try {
           window.localStorage.setItem("driver", JSON.stringify(data.driver));
@@ -223,7 +219,6 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
     const storage = (event: StorageEvent) => {
       if (event.key === "driverToken" || event.key === null) {
         // A login/logout in another tab must not expose the previous driver's cached work.
-        if (driverIdRef.current) pausePhoneTracking(driverIdRef.current, "Driver login changed in another tab.");
         window.location.reload();
       }
     };
@@ -232,7 +227,6 @@ function SignedInPortal({ children, pathname }: { children: ReactNode; pathname:
     void refresh();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible" && navigator.onLine && tokenRef.current) void refresh(); }, 45_000);
     return () => {
-      if (driverIdRef.current) pausePhoneTracking(driverIdRef.current, "Driver portal closed. Phone sharing paused.");
       mounted.current = false; lifecycle.current++; window.clearInterval(timer);
       window.removeEventListener("online", reconnect); window.removeEventListener("offline", disconnect);
       window.removeEventListener("storage", storage); document.removeEventListener("visibilitychange", visible);

@@ -554,7 +554,7 @@ function LegacyTrackingTools() {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-lg font-bold text-slate-950">
-                        {currentBooking.trackingLive ? "Recent phone location" : "Last known phone location"}
+                        {currentBooking.trackingLive ? "Recent tracker location" : "Last known tracker location"}
                       </h3>
                       <p className="mt-1 text-sm text-slate-500">
                         Latest location shared by the driver.

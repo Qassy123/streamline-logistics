@@ -198,7 +198,8 @@ async function test(name, fn) { await fn(); console.log('PASS ' + name); count++
     driver: { id: 'driver', name: 'Driver', active: true, portalOnDuty: true, vehicleId: 'van' }, vehicle: { registration: 'TEST' },
     driverLocations: [{ driverId: 'driver', vehicleId: 'van', assignedAtSnapshot: assignedAt, latitude: 52, longitude: -1, createdAt: now, capturedAt: now }],
     driverStops: [{ id: 'first', status: 'COMPLETED', label: 'Collection', address: 'Depot', completedAt: now }, { id: 'second', status: 'PENDING', label: 'Drop 1', address: 'One' }, { id: 'third', status: 'PENDING', label: 'Drop 2', address: 'Two' }] };
-  const trackingLoad = loader({ './prisma': { prisma: { booking: { findFirst: async ({ where }) => { trackingQuery = where; return !where.userId || where.userId === 'owner' ? trackingBooking : null; } }, driverShift: { findFirst: async () => ({ id: 'shift' }) } } },
+  const trackerApi = load('streamline-backend/src/lib/fleetalyse.ts');
+  const trackingLoad = loader({ './fleetalyse': { ...trackerApi, readFleetalyse: async () => ({ status: 'CONNECTED', message: '', checkedAt: now.toISOString(), units: trackerApi.parseTrackerUnits({ data: { units: [{ unit_id: 1, number: 'TEST', lat: 52, lng: -1, speed: 0, last_update: now.toISOString(), state: { name: 'standing' } }] } }) }) }, './prisma': { prisma: { booking: { findFirst: async ({ where }) => { trackingQuery = where; return !where.userId || where.userId === 'owner' ? trackingBooking : null; } }, driverShift: { findFirst: async () => ({ id: 'shift' }) } } },
     './googleMaps': { geocodeGoogleAddress: async () => ({ coordinates: [-1, 52] }), calculateGoogleRoute: async () => { routeCalls++; if (failRouting) throw Error('Unavailable'); return { durationSeconds: 600 }; } } });
   const tracker = trackingLoad('streamline-backend/src/lib/driverOfficeTracking.ts');
   await test('Live progress is customer-scoped and gives cumulative ETAs for remaining stops only', async () => {

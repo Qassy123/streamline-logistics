@@ -1,3 +1,4 @@
+import { matchTracker, readFleetalyse } from "../lib/fleetalyse";
 import {centralAdminAccess} from "../lib/centralAdmin";
 import { Router, type Request, type Response } from "express";
 import { Prisma } from "@prisma/client";
@@ -676,15 +677,6 @@ router.get("/", async (request, response) => {
                   createdAt: true,
                 },
               },
-              driverLocations: {
-                orderBy: { createdAt: "desc" },
-                take: 1,
-                select: {
-                  latitude: true,
-                  longitude: true,
-                  createdAt: true,
-                },
-              },
             },
           })
         : [],
@@ -762,6 +754,7 @@ router.get("/", async (request, response) => {
         : [],
     ]);
 
+    const tracker = tracking.length ? await readFleetalyse() : null;
     const result = {
       customers: customers.map((item) => ({
         ...item,
@@ -805,11 +798,7 @@ router.get("/", async (request, response) => {
       })),
       tracking: tracking.map((item) => ({
         ...item,
-        driverLocations: item.driverLocations.map((location) => ({
-          ...location,
-          latitude: stringifyDecimal(location.latitude),
-          longitude: stringifyDecimal(location.longitude),
-        })),
+        driverLocations: (() => { const point = matchTracker(item.vehicle, tracker?.units || [])?.latestLocation; return point ? [point] : []; })(),
         href: "/admin/tracking",
       })),
       documents: documents.map((item) => ({

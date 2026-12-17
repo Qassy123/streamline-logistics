@@ -48,7 +48,7 @@ export default function FleetTrackingMap({ points }: { points: FleetMapPoint[] }
       circles.current.push(circle); dots.push({ circle, latitude: p.latitude });
       listeners.current.push(circle.addListener("click", () => {
         const content = document.createElement("div");
-        content.textContent = `${p.label} · ${p.live ? "Recent phone GPS" : "Last known / stale"} · ${new Date(p.capturedAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}`;
+        content.textContent = `${p.label} · ${p.live ? "Recent tracker GPS" : "Last known / stale"} · ${new Date(p.capturedAt).toLocaleString("en-GB", { timeZone: "Europe/London" })}`;
         popup.current?.setContent(content); popup.current?.setPosition(position); popup.current?.open({ map: currentMap, shouldFocus: false });
       }));
       if (p.live && p.accuracy != null && Number.isFinite(p.accuracy) && p.accuracy > 0) {
@@ -60,10 +60,10 @@ export default function FleetTrackingMap({ points }: { points: FleetMapPoint[] }
     return clearPoints;
   }, [points, ready]);
   return <div className="space-y-2">
-    <div className="relative"><div ref={element} className="relative z-0 h-[360px] w-full rounded-xl border sm:h-[440px]" aria-label="Google fleet map: blue recent phone locations, amber last known locations" />
+    <div className="relative"><div ref={element} className="relative z-0 h-[360px] w-full rounded-xl border sm:h-[440px]" aria-label="Google fleet map: blue recent tracker locations, amber last known locations" />
       {!ready && <div className="absolute inset-0 grid place-items-center rounded-xl bg-slate-50 p-6 text-center"><p role={error ? "alert" : "status"}>{error || "Loading Google Maps…"}</p></div>}
     </div>
-    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-600">Google Maps · Blue: recent phone GPS. Amber: last known location. Accuracy circles show the phone’s reported uncertainty.</p><button type="button" onClick={fitLocations} disabled={!ready || !points.some(validPoint)} className="min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50">Show all locations</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-600">Google Maps · Blue: recent tracker GPS. Amber: last known location. Vehicle locations come from Fleetalyse.</p><button type="button" onClick={fitLocations} disabled={!ready || !points.some(validPoint)} className="min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-50">Show all locations</button></div>
     {error && points.filter(validPoint).length > 0 && <div className="flex flex-wrap gap-2">{points.filter(validPoint).map(p => <a key={p.id} className="inline-flex min-h-11 items-center rounded-xl border px-3 text-sm text-blue-700" href={`https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}`} target="_blank" rel="noopener noreferrer">{p.label}: open in Google Maps</a>)}</div>}
   </div>;
 }
