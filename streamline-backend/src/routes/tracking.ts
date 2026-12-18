@@ -12,6 +12,7 @@ import { customerTracking, driverEligible, trackingState } from "../lib/tracking
 
 import { matchTracker, readFleetalyse } from "../lib/fleetalyse";
 import { trackerLocationState } from "../lib/trackingState";
+import { trackerCollectionStatus } from "../lib/trackerCollection";
 
 const router = Router();
 router.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store, private"); res.setHeader("Referrer-Policy", "no-referrer"); next(); });
@@ -111,6 +112,7 @@ function adminTrackingInclude() {
     user: { select: userSelection },
     quote: true,
     vehicle: true,
+    driverStops: { select: { status: true } },
     driver: { select: driverSelection },
     pod: true,
     trackingEvents: {
@@ -298,6 +300,7 @@ router.get("/admin/:bookingId", async (req, res) => {
         user: { select: userSelection },
         quote: true,
         vehicle: true,
+        driverStops: { select: { status: true } },
         driver: { select: driverSelection },
         pod: true,
         trackingEvents: {
@@ -500,6 +503,7 @@ router.get("/customer/:bookingId", async (req, res) => {
         quote: true,
         vehicle: true,
         pod: true,
+        driverStops: { select: { status: true } },
         trackingEvents: {
           where: {
             userVisible: true,
@@ -543,9 +547,9 @@ router.get("/fleet", async (req, res) => {
     const page = Number(req.query.page || 1), pageSize = 25;
     if (!Number.isInteger(page) || page < 1 || page > 10000) throw new DriverPortalError(400, "Invalid page.");
     const where = { active: true };
-    const [vehicles, total, snapshot] = await Promise.all([
+    const [vehicles, total, snapshot, collection] = await Promise.all([
       prisma.vehicle.findMany({ where, select: { id: true, name: true, registration: true, vehicleType: true, gpsDeviceId: true }, orderBy: { id: "asc" }, skip: (page-1)*pageSize, take: pageSize }),
-      prisma.vehicle.count({ where }), readFleetalyse()]);
+      prisma.vehicle.count({ where }), readFleetalyse(), trackerCollectionStatus()]);
     const bookings = vehicles.length ? await prisma.booking.findMany({ where: { vehicleId: { in: vehicles.map(v=>v.id) }, status: "IN_PROGRESS" },
       include: { driver: { select: driverSelection }, driverStops: { select: { sequence: true, address: true, status: true }, orderBy: { sequence: "asc" } } }, orderBy: { updatedAt: "desc" }, take: 500 }) : [];
     const rows = vehicles.map(vehicle => {
@@ -560,6 +564,7 @@ router.get("/fleet", async (req, res) => {
       .map(u => ({ unitId: u.unitId, registration: u.registration, ...trackerLocationState(u, snapshot) }));
     res.json({ rows, page, pageSize, total, pages: Math.max(1, Math.ceil(total/pageSize)), truncatedJobs: bookings.length === 500,
       tracker: { status: snapshot.status, message: snapshot.message, checkedAt: snapshot.checkedAt, unitCount: snapshot.units.length }, unmatchedTrackers,
+      collection,
       serverTime: new Date(), freshForSeconds: 120 });
   } catch(error) {
     if (error instanceof DriverPortalError) return void res.status(error.status).json({ error: error.message });
@@ -581,7 +586,7 @@ router.get("/public/:reference", async (req, res) => {
   if (++bucket.count > 30) { res.setHeader("Retry-After", "60"); return void res.status(429).json({ error: "Please wait before refreshing tracking again." }); }
   try {
     const booking = await prisma.booking.findFirst({ where: { reference:await resolveBookingReference(reference), trackingShareTokenHash: hashValue(token), trackingShareExpiresAt: { gt: new Date() } },
-      include: { vehicle: { select: { registration: true, gpsDeviceId: true } }, driver: { select: driverSelection },
+      include: { vehicle: { select: { registration: true, gpsDeviceId: true } }, driver: { select: driverSelection }, driverStops: { select: { status: true } },
         trackingEvents: { where: { userVisible: true }, select: { id: true, title: true, status: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 50 } } });
     if (!booking) return void res.status(404).json({ error: "Tracking link is unavailable or expired." });
     const working = await workingDrivers(booking.driverId ? [booking.driverId] : []);

@@ -16,6 +16,15 @@ export const DEFAULT_DEPOT = "14 Dorlcote Road, Birmingham, B8 3EH";
 export const depotSchema = z.string().trim().min(5, "Enter the return depot address.").max(500);
 export type PaperJob = { id: string; reference: string; customer: string; commercial: boolean; startsAt: string; endsAt: string; bookedHours: number | null; stops: { label: string; address: string }[] };
 export type PaperIssue = { id: string; fingerprint: string; plan: DutyPlan & { vehicleCategory: string }; jobs: PaperJob[]; depot: string; returnEstimated: boolean; warnings: string[]; issuedAt: string };
+export type RecordedPaperStop = { bookingId: string; id: string; label: string; address: string; type: string; enRouteAt: Date | null; arrivedAt: Date | null; completedAt: Date | null };
+export async function paperStopEvents(issue: PaperIssue): Promise<RecordedPaperStop[]> {
+  const jobs = await prisma.booking.findMany({ where: { id: { in: issue.jobs.map(j => j.id) }, driverId: issue.plan.driverId, vehicleId: issue.plan.vehicleId },
+    select: { id: true, driverAssignedAt: true, driverStops: { orderBy: { sequence: "asc" }, select: { id: true, label: true, address: true, type: true, enRouteAt: true, arrivedAt: true, completedAt: true } } } });
+  return jobs.flatMap(job => job.driverStops.map(stop => {
+    const current = (at: Date | null) => at && +at >= +(job.driverAssignedAt || new Date(0)) ? at : null;
+    return { bookingId: job.id, ...stop, enRouteAt: current(stop.enRouteAt), arrivedAt: current(stop.arrivedAt), completedAt: current(stop.completedAt) };
+  }));
+}
 const minute = 60000;
 export async function prepareAssignedPaper(driverId: string, day: string, actor: string) {
   try {

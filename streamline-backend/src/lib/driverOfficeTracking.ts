@@ -42,7 +42,7 @@ export async function officeTracking(bookingId: string, customerId?: string) {
   }
   return { reference: booking.reference, driverName: booking.driver?.name || null, registration: booking.vehicle?.registration || null,
     ...state, estimatesAt: estimates ? new Date(estimates.generatedAt) : null, estimateError: estimates?.error || null,
-    stops: booking.driverStops.map(s => ({ id: s.id, label: s.label, address: s.address, status: s.status, completedAt: s.completedAt, estimate: estimates?.etas.find(e => e.stopId === s.id) || null })),
+    stops: booking.driverStops.map(s => ({ id: s.id, type: s.type, label: s.label, address: s.address, status: s.status, enRouteAt: s.enRouteAt, arrivedAt: s.arrivedAt, completedAt: s.completedAt, estimate: estimates?.etas.find(e => e.stopId === s.id) || null })),
     estimateNote: "Travel estimates exclude time spent loading, unloading or waiting at stops and do not include live traffic. Later-stop times will change as the journey progresses.",
   };
 }

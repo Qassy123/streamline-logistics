@@ -7,6 +7,34 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model TrackerCollectionState {
+  id String @id
+  lastAttemptAt DateTime?
+  nextAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  status String
+  unitCount Int @default(0)
+  sampleCount Int @default(0)
+}
+
+model TrackerLocationSample {
+  id String @id @default(cuid())
+  unitId String
+  registration String
+  vehicleId String?
+  capturedAt DateTime
+  receivedAt DateTime @default(now())
+  latitude Float
+  longitude Float
+  speed Float?
+  heading Float?
+  state String
+
+  @@unique([unitId, registration, capturedAt])
+  @@index([vehicleId, capturedAt])
+  @@index([unitId, capturedAt])
+}
+
 model User {
   id            String        @id @default(cuid())
   accountNumber String?       @unique

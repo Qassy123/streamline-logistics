@@ -3,7 +3,7 @@ import { prisma } from "../lib/prisma";
 import { DriverPortalError, text } from "../lib/driverPortal";
 import { validDay } from "../lib/dutyPlanning";
 import { fleetTransaction, staffActor } from "../lib/fleetOperations";
-import { DEFAULT_DEPOT, depotSchema, paperActualSchema, preparePaperIssue, savePaperActual, type PaperIssue, type PaperActual } from "../lib/paperDuty";
+import { DEFAULT_DEPOT, depotSchema, paperActualSchema, preparePaperIssue, savePaperActual, paperStopEvents, type PaperIssue, type PaperActual } from "../lib/paperDuty";
 import { paperRoutePdf, paperTimePdf, paperCheckPdf } from "../lib/dutyForms";
 import { pdfResult } from "../lib/operationalSheets";
 import { z } from "zod";
@@ -36,12 +36,12 @@ paperDutyRouter.get("/pdf", wrap(async (req, res) => {
   let actual: (PaperActual & { enteredBy?: string }) | undefined;
   if (mode === "completed") { const r = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `PAPER_ACTUAL:${driverId}:${date}` } }); actual = r?.payload as unknown as typeof actual; if (!actual || actual.issueId !== issue.id) throw new DriverPortalError(404, "No completed paper sheet matches this issued pack."); }
   const name = `${issue.plan.driverName}-${issue.plan.registration}-${date}`.replace(/[^a-zA-Z0-9_-]/g, "-");
-  if (mode === "route" || mode === "completed") { res.json(pdfResult(`${name}-${mode}.pdf`, await paperRoutePdf(issue, actual))); return; }
+  if (mode === "route" || mode === "completed") { res.json(pdfResult(`${name}-${mode}.pdf`, await paperRoutePdf(issue, actual, await paperStopEvents(issue)))); return; }
   if (mode === "check") { res.json(pdfResult(`${name}-checksheet.pdf`, await paperCheckPdf(issue))); return; }
   if (mode === "time") { res.json(pdfResult(`${name}-timesheet.pdf`, await paperTimePdf(issue))); return; }
   if (mode !== "pack") throw new DriverPortalError(400, "Choose route, check, time, pack or completed.");
   const { PDFDocument } = await import("pdf-lib"), combined = await PDFDocument.create();
-  for (const bytes of [await paperRoutePdf(issue), await paperTimePdf(issue), await paperCheckPdf(issue)]) { const part = await PDFDocument.load(bytes); for (const page of await combined.copyPages(part, part.getPageIndices())) combined.addPage(page); }
+  for (const bytes of [await paperRoutePdf(issue, undefined, await paperStopEvents(issue)), await paperTimePdf(issue), await paperCheckPdf(issue)]) { const part = await PDFDocument.load(bytes); for (const page of await combined.copyPages(part, part.getPageIndices())) combined.addPage(page); }
   res.json(pdfResult(`${name}-driver-pack.pdf`, Buffer.from(await combined.save())));
 }));
 paperDutyRouter.post("/actual", wrap(async (req, res) => {

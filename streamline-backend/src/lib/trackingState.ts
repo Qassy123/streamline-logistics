@@ -5,6 +5,7 @@ export const TRACKING_MAP_HISTORY_DAYS = 30;
 export const TRACKING_SHARE_MS = 24 * 60 * 60 * 1000;
 export type TrackingSubject = { driverId?: string | null; vehicleId?: string | null; driverAssignedAt?: Date | null;
   driverJourneyStartedAt?: Date | null; status: string; trackingStartedAt?: Date | null; trackingEndedAt?: Date | null;
+  driverCompletionReportedAt?: Date | null; driverStops?: Array<{ status: string }>;
   vehicle?: { registration?: string | null; gpsDeviceId?: string | null } | null };
 export function retentionCutoff(now = new Date()) { return new Date(now.getTime() - TRACKING_RETENTION_DAYS * 86400000); }
 export function trackerLocationState(unit: TrackerUnit | null, snapshot: TrackerSnapshot, now = new Date()) {
@@ -18,7 +19,8 @@ export function trackerLocationState(unit: TrackerUnit | null, snapshot: Tracker
 }
 export async function trackingState(booking: TrackingSubject, eligible: boolean, now = new Date()) {
   const startedAt = booking.driverJourneyStartedAt || booking.trackingStartedAt;
-  const enabled = booking.status === "IN_PROGRESS" && !!startedAt && !booking.trackingEndedAt;
+  const finishedStops = !!booking.driverStops?.length && booking.driverStops.every(stop => stop.status === "COMPLETED");
+  const enabled = booking.status === "IN_PROGRESS" && !!startedAt && !booking.trackingEndedAt && !booking.driverCompletionReportedAt && !finishedStops;
   const snapshot = enabled && eligible ? await readFleetalyse() : { status: "CONNECTED" as const, message: "", checkedAt: null, units: [] };
   const unit = matchTracker(booking.vehicle, snapshot.units), state = trackerLocationState(unit, snapshot, now);
   const since = Math.max(startedAt?.getTime() || 0, booking.driverAssignedAt?.getTime() || 0);

@@ -31,6 +31,7 @@ import accountRoutes from "./routes/accounts";
 import tradeAccountRoutes from "./routes/tradeAccounts";
 import savedRouteRoutes from "./routes/savedRoutes";
 import trackingRoutes from "./routes/tracking";
+import { startTrackerCollection } from "./lib/trackerCollection";
 import contactRoutes from "./routes/contact";
 import invoiceRoutes from "./routes/invoices";
 
@@ -147,6 +148,7 @@ async function processAutomaticBillingCycles(){try{const result=await processMon
 
 app.listen(PORT, () => {
   console.log(`Streamline Backend running on port ${PORT}`);
+  startTrackerCollection();
   const runOffice = () => { void processOfficeCompletions().catch(e => console.error("Office completion scheduler failed", e)); void processDriverAssignmentSms().catch(e => console.error("Driver assignment SMS failed", e)); };
   setTimeout(runOffice, 20000); setInterval(runOffice, 60000);
   const sms=smsConfiguration();if(sms.enabled&&!sms.ready)console.warn("Admin SMS is enabled but provider settings are incomplete.");
