@@ -13,6 +13,7 @@ import { loadDutySetup, vehicleSettings } from "../lib/dutySetup";
 import { activityTotals, clock, elapsed, preUsePdf, routeFormPdf, signature, timeFormPdf } from "../lib/dutyForms";
 import { pdfResult } from "../lib/operationalSheets";
 import { ukMidnight, weekKey } from "../lib/driverPayroll";
+import { hgvCheckFormPdf } from "../lib/hgvCheckForm";
 
 export const adminDutyRouter = express.Router(), driverDutyRouter = express.Router();
 const wrap = (handler: (req: express.Request, res: express.Response) => Promise<void>): express.RequestHandler => async (req, res) => {
@@ -27,6 +28,12 @@ adminDutyRouter.use(async (req, res, next) => { try { res.locals.admin = await r
 driverDutyRouter.use(async (req, res, next) => { try { const driver = await authenticateDriver(req.headers.authorization); if (!driver) throw new DriverPortalError(401, "Sign in to the driver portal."); res.locals.driver = driver; next(); } catch (e) { res.status(e instanceof DriverPortalError ? e.status : 500).json({ error: "Driver sign-in required." }); } });
 const owner = (req: express.Request, res: express.Response, admin: boolean) => admin ? text(req.params.driverId, 100) : res.locals.driver.id as string;
 const dayOf = (req: express.Request) => validDay(text(req.query.date || req.body?.date, 10) || ukDateKey());
+
+adminDutyRouter.get("/check-templates/:kind", wrap(async (req, res) => {
+  const kind = req.params.kind;
+  if (kind !== "rigid" && kind !== "class1") throw new DriverPortalError(400, "Choose the rigid or Class 1 checksheet.");
+  res.json(pdfResult(kind === "rigid" ? "Rigid-7.5T-Class-2-C-checksheet.pdf" : "Heavy-goods-vehicle-Class-1-CE-checksheet.pdf", await hgvCheckFormPdf({ driver: "", category: kind === "rigid" ? "7.5T" : "Class 1 (C+E)", items: [], vehicles: [] }, kind)));
+}));
 
 adminDutyRouter.use("/:driverId/paper", paperDutyRouter);
 

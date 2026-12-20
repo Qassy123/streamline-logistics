@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
 import path from "path";
+import { hgvCheckFormPdf, hgvCheckKind } from "./hgvCheckForm";
 
 type CheckItem = { key: string; label: string };
 type CheckVehicle = { registration?: string | null; category?: string; results?: Record<string, string>; signature?: string; signedBy?: string };
@@ -58,6 +59,8 @@ export function drawVehicleDamageDiagram(doc: PDFKit.PDFDocument, x: number, y: 
 }
 
 export function vehicleCheckFormPdf(input: VehicleCheckForm): Promise<Buffer> {
+  const hgv = hgvCheckKind(input.category);
+  if (hgv) return hgvCheckFormPdf(input, hgv);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 24, info: { Title: "Driver vehicle pre-use check summary" } });
     const chunks: Buffer[] = []; doc.on("data", b => chunks.push(b)); doc.on("error", reject); doc.on("end", () => resolve(Buffer.concat(chunks)));
