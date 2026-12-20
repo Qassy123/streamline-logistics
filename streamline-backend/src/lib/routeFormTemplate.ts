@@ -1,5 +1,4 @@
 import PDFDocument from "pdfkit";
-import path from "path";
 import { prisma } from "./prisma";
 
 export type RouteFormHeader = {
@@ -7,9 +6,9 @@ export type RouteFormHeader = {
   trailer?: string; mileageStart?: string; mileageEnd?: string; fuelEnd?: string; adBlueEnd?: string;
   start?: string; finish?: string; trailerEnd?: string; fuelDrawn?: string; adBlueDrawn?: string; contact?: string;
 };
-// Coordinates are measured from the supplied, unmodified 512 x 343 route form.
+// Native PDF geometry, using the reference form's proportions. No scanned form is embedded.
 const columns = [19, 66, 173, 231, 288, 324, 358, 388, 421, 454];
-const lines = [154, 161, 169, 176, 182, 188, 194, 201, 209, 216, 224, 231, 238, 247, 254, 262, 269, 277, 284, 292, 299];
+const lines = Array.from({ length: 21 }, (_, i) => 154 + i * 7.25);
 export const ROUTE_FORM_WIDTH = 841.89;
 export const ROUTE_FORM_HEIGHT = ROUTE_FORM_WIDTH * 343 / 512;
 export async function routeFormTemplatePdf(header: RouteFormHeader, rows: string[][] = [], notes: string[] = []) {
@@ -22,7 +21,6 @@ export async function routeFormTemplatePdf(header: RouteFormHeader, rows: string
     const doc = new PDFDocument({ size: [ROUTE_FORM_WIDTH, ROUTE_FORM_HEIGHT], margin: 0 });
     const chunks: Buffer[] = [];
     doc.on("data", chunk => chunks.push(chunk)); doc.on("error", reject); doc.on("end", () => resolve(Buffer.concat(chunks)));
-    const template = path.resolve(__dirname, "../../assets/driver-route-form-template.jpg");
     const scale = ROUTE_FORM_WIDTH / 512;
     const write = (value: string | undefined, x: number, y: number, width: number, height = 6, size = 4.4) => {
       if (!value) return;
@@ -33,19 +31,51 @@ export async function routeFormTemplatePdf(header: RouteFormHeader, rows: string
     };
     const page = () => {
       doc.save().scale(scale);
-      doc.image(template, 0, 0, { width: 512, height: 343 });
-      // Extend only the requested left header: preserve the original vehicle grid, shifted down two pixels.
-      doc.rect(18.5, 59.4, 156, 63.1).fill("white");
-      doc.save().rect(19, 68, 155, 54.3).clip().image(template, 0, 2, { width: 512, height: 343 }); doc.restore();
-      doc.lineWidth(0.35).strokeColor("#666666").rect(19, 59.5, 155, 8.5).stroke();
-      doc.moveTo(66, 59.5).lineTo(66, 68).stroke();
-      write("COLLECTION REFERENCE", 20, 61, 45, 6, 3.5);
+      const rule = (x: number, y: number, endX: number, endY: number) => {
+        doc.lineWidth(0.35).strokeColor("#666666").moveTo(x, y).lineTo(endX, endY).stroke();
+      };
+      const label = (text: string, x: number, y: number, width: number, size = 4.2) => write(text, x, y, width, 7, size);
+      // Draw the company wordmark as PDF text and paths too, so the entire form prints sharply.
+      const logo = (x: number, y: number, width: number, height: number) => {
+        doc.save().translate(x, y).scale(width / 155, height / 35);
+        doc.roundedRect(0, 0, 155, 35, 1.5).fill("#081c46");
+        doc.font("Helvetica-BoldOblique").fontSize(27).fillColor("#079cec").text("L", 15, 3, { lineBreak: false });
+        doc.fillColor("white").text("S", 4, 0, { lineBreak: false });
+        doc.fontSize(14).text("STREAMLINE", 32, 5, { lineBreak: false });
+        doc.font("Helvetica-Bold").fontSize(5.3).fillColor("#60b5e6").text("LOGISTICS GROUP", 43, 20, { lineBreak: false, characterSpacing: 1.05 });
+        doc.fontSize(3.7).fillColor("white").text("FAST. RELIABLE. DEPENDABLE.", 38, 28, { lineBreak: false, characterSpacing: 0.35 });
+        doc.restore();
+      };
+      logo(19, 12, 138, 32);
+      logo(177, 307, 157, 35);
+      doc.font("Helvetica-Bold").fontSize(8).fillColor("black").text("DRIVER ROUTE FORM", 194, 17, { width: 125, align: "center", lineBreak: false });
+      doc.fontSize(4.6).text("TRANSPORT CONTACT NUMBERS", 392, 18, { lineBreak: false });
+      rule(210, 42, 301, 42); rule(210, 58, 301, 58);
+      rule(393, 32, 482, 32); rule(393, 42, 482, 42);
+      const fields = (x: number, y: number, width: number, split: number, labels: string[], rowHeight = 9) => {
+        doc.lineWidth(0.35).strokeColor("#666666").rect(x, y, width, labels.length * rowHeight).stroke();
+        rule(split, y, split, y + labels.length * rowHeight);
+        labels.forEach((text, i) => {
+          if (i) rule(x, y + i * rowHeight, x + width, y + i * rowHeight);
+          label(text, x + 1, y + i * rowHeight + 2, split - x - 2);
+        });
+      };
+      fields(19, 49, 155, 66, ["ROUTE #", "COLLECTION REFERENCE"], 9.5);
+      fields(19, 68, 155, 66, ["VEHICLE REG", "TRAILER (if applicable)", "START MILEAGE", "END MILEAGE", "FUEL E.O.S", "AD BLUE E.O.S"]);
+      fields(334, 49, 159, 382, ["DRIVER NAME"], 10);
+      fields(334, 66, 159, 382, ["START TIME", "FINISH TIME", "TRAILER E.O.S (if applicable)"]);
+      fields(334, 102, 159, 382, ["FUEL DRAWN", "AD BLUE"]);
+      const edges = [...columns, 492];
+      doc.rect(19, 133, 473, 21).fill("#cccccc");
+      edges.forEach(x => rule(x, 133, x, 299));
+      rule(19, 133, 492, 133);
+      lines.forEach(y => rule(19, y, 492, y));
+      const headings = ["Customer ID", "Customer name", "Customer address", "Route No", "Postcode", "Planned\narrival\ntime", "Actual\narrival\ntime", "Planned\ndeparture\ntime", "Actual\ndeparture\ntime"];
+      headings.forEach((text, i) => {
+        doc.font("Helvetica-Bold").fontSize(3.8).fillColor("black").text(text, edges[i] + 1, text.includes("\n") ? 136 : 141, { width: edges[i + 1] - edges[i] - 2, align: "center", lineGap: 0 });
+      });
       write(header.collectionReference, 68, 61, 104);
-      doc.rect(19.7, 77.4, 46, 7.4).fill("white");
-      write("TRAILER (if applicable)", 20, 78, 45, 6, 3.5);
-      doc.rect(334.7, 84.4, 47, 8.1).fill("white");
-      write("TRAILER E.O.S (if applicable)", 335, 85, 46, 6, 3.1);
-      write(header.route, 45, 50, 127);
+      write(header.route, 68, 51, 104);
       write(header.driver, 382, 50, 109);
       write(header.vehicle, 68, 69, 104); write(header.trailer, 68, 78, 104);
       write(header.mileageStart, 68, 87, 104); write(header.mileageEnd, 68, 96, 104);
