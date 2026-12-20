@@ -39,13 +39,21 @@ export function drawVehicleDamageDiagram(doc: PDFKit.PDFDocument, x: number, y: 
   doc.save();
   doc.font("Helvetica-Bold").fontSize(7).fillColor("#071d49").text(luton ? "3.5t LUTON WITH TAIL LIFT" : "PANEL VAN", x, y, { width: 259, align: "center" });
   const asset = path.resolve(__dirname, "../../assets", luton ? "luton-tail-lift-damage.png" : "van-damage-reference.png");
-  if (luton) doc.image(asset, x + 69.5, y + 13, { fit: [120, 127], align: "center", valign: "center" });
-  else {
-    // Clip only the photographed paper edge/margin; keep all five original vehicle views intact.
-    const scale = 127 / 207, artWidth = 180 * scale, left = x + (259 - artWidth) / 2;
-    doc.rect(left, y + 13, artWidth, 127).clip();
-    doc.image(asset, left - 18 * scale, y + 13 - 26 * scale, { width: 202 * scale });
-  }
+  // Reorient each original view separately. Side, front and rear views stand on their wheels;
+  // the roof view remains overhead. PDF clipping preserves the original artwork without stretching.
+  const crops = luton ? [[30, 95, 335, 825], [400, 95, 340, 815], [765, 90, 365, 825], [375, 935, 345, 365], [760, 935, 355, 365]] :
+    [[18, 29, 51, 137], [73, 29, 58, 137], [134, 29, 62, 137], [73, 172, 59, 60], [136, 172, 60, 60]];
+  const slots = [[20, 17, 45, 115], [77, 15, 158, 43], [77, 62, 158, 43], [101, 109, 42, 30], [169, 109, 42, 30]];
+  crops.forEach(([sx, sy, sw, sh], i) => {
+    const [dx, dy, w, h] = slots[i], rotate = i > 0;
+    const scale = Math.min(w / (rotate ? sh : sw), h / (rotate ? sw : sh));
+    const drawW = (rotate ? sh : sw) * scale, drawH = (rotate ? sw : sh) * scale;
+    doc.save().translate(x + dx + (w - drawW) / 2, y + dy + (h - drawH) / 2);
+    doc.rect(0, 0, drawW, drawH).clip();
+    if (rotate) doc.translate(drawW, 0).rotate(90);
+    doc.image(asset, -sx * scale, -sy * scale, { width: (luton ? 1168 : 202) * scale });
+    doc.restore();
+  });
   doc.restore();
 }
 
