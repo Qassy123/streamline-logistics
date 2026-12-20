@@ -59,10 +59,11 @@ export function vehicleCheckFormPdf(input: VehicleCheckForm): Promise<Buffer> {
     const date = input.date && /^\d{4}-\d{2}-\d{2}/.test(input.date) ? new Date(input.date.slice(0, 10) + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : input.date || "";
     box(left, 24, width - 174, 26, navy);
     text(/7[.,]5|class|rigid|artic/i.test(input.category) ? "Driver - Vehicle Pre-Use Check Summary" : "Driver - Van & 3.5t Luton Pre-Use Check Summary", left + 6, 31, width - 185, 10.8, true, "white");
-    box(left + width - 163, 24, 163, 39, navy);
-    doc.font("Helvetica-BoldOblique").fontSize(22).fillColor("white").text("SL", left + width - 158, 27, { lineBreak: false });
-    text("STREAMLINE", left + width - 124, 31, 120, 13, true, "white");
-    text("LOGISTICS GROUP", left + width - 123, 47, 118, 5.7, true, "#60b5e6");
+    // Use the original branded artwork from the supplied sheet, clipped to the logo alone.
+    const logoScale = 163 / 243, logoLeft = left + width - 163;
+    doc.save().rect(logoLeft, 24, 163, 39).clip();
+    doc.image(path.resolve(__dirname, "../../assets/checksheet-logo-reference.jpg"), logoLeft - 617 * logoScale, 24 - 26 * logoScale, { width: 896 * logoScale });
+    doc.restore();
     text("In the event any accident or incident is recorded, please retain a copy as part of the accident investigation pack.", left, 55, width - 177, 7.4);
     if (input.sheetReference) text("Sheet reference: " + input.sheetReference, left, 72, width, 6.5);
     box(left, 80, 85, 24, navy); text("Driver Name", left + 5, 87, 78, 9, true, "white");
