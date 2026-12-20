@@ -2,6 +2,7 @@ import PDFDocument from "pdfkit";
 import { PDFDocument as Pdf, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
 import fs from "fs";
 import path from "path";
+import { prisma } from "./prisma";
 import type { VehicleCheckForm } from "./vehicleCheckForm";
 
 export type HgvCheckKind = "rigid" | "class1";
@@ -67,6 +68,11 @@ const excludedTrailers = new Set([1,2,3,4,6,7,8,9,10,12,13,14,19,34,35,36]);
 const excludedVehicles = new Set([20,26,29,30]);
 
 export async function hgvCheckFormPdf(input: VehicleCheckForm, kind: HgvCheckKind = hgvCheckKind(input.category) || "rigid") {
+  let transportContact = "07301827224";
+  try {
+    const company = await prisma.companySettings.findFirst({ orderBy: { createdAt: "asc" }, select: { telephone: true } });
+    transportContact = company?.telephone?.trim() || transportContact;
+  } catch { /* Use the established Streamline number if company settings are temporarily unavailable. */ }
   const rigid = kind === "rigid", base = rigid ? 1400 : 1200, scale = 597.6 / base, height = 841.28155, navy = "#071d49", pale = "#d9eafa";
   const title = hgvCheckTitles[kind], date = input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? new Date(input.date + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : input.date || "";
   const placements: { crop: number[]; target: number[] }[] = [];
@@ -81,9 +87,9 @@ export async function hgvCheckFormPdf(input: VehicleCheckForm, kind: HgvCheckKin
     const warning="In the event any accident or incident is recorded, please retain a copy as part of\nthe accident investigation pack.";
     const footer=()=>{
       const yy=rigid?1930:1645;
-      text(rigid?"OPS13 Rigid V9 2017   FOR UK USE ONLY":"OPS13 Heavy x 6 Vehicles V8 2017   FOR UK USE ONLY",24,yy,base-450,rigid?10:9);
-      if(input.sheetReference)text("Sheet reference: "+input.sheetReference,24,yy+15,base-450,rigid?10:9);
-      text("SG World Ltd. E-mail: orders@sgworld.com\nTel: 01270 588 211, FORM: "+(rigid?"20076562":"20072126")+" - 02/22",base-380,yy,356,rigid?10:9);
+      text("Streamline Logistics Group | "+title+" | FOR UK USE ONLY",24,yy,base-450,rigid?12:10.5);
+      if(input.sheetReference)text("Sheet reference: "+input.sheetReference,24,yy+16,base-450,rigid?12:10.5);
+      text("streamlinelogisticsgroup.co.uk\nTransport contact: "+transportContact,base-380,yy,356,rigid?12:10.5);
     };
     doc.save().scale(scale);
     band(title,rigid?26:24,4,rigid?864:720,rigid?47:32,rigid?29:23);
@@ -144,10 +150,10 @@ export async function hgvCheckFormPdf(input: VehicleCheckForm, kind: HgvCheckKin
     const statements=["The Required Minimum Rest Periods","Driver's hours & working time regulations","Current European Tachograph regulations (Incl. Carrying Driver Card, Historical Charts)","Streamline policy to report all defects and damage to the vehicle, trailer & equipment to my Line Manager"];
     statements.forEach((v,i)=>text("- "+v,x+6,statementY+8+i*(rigid?19:16),right-x-12,rigid?17:14.5,true));
     const signatureY=rigid?1674:1439,signatureH=rigid?67:57;box(x,signatureY,defectW,signatureH,pale);text("DRIVER SIGNATURE",x+5,signatureY+23,defectW-10,rigid?18:15,true);box(x+defectW,signatureY,right-x-defectW,signatureH);
-    band("OPS13 Debriefed by (Manager / Supervisor)",x,rigid?1741:1496,right-x,rigid?34:29,rigid?19:15);
+    band("Debriefed by (Manager / Supervisor)",x,rigid?1741:1496,right-x,rigid?34:29,rigid?19:15);
     const printY=rigid?1775:1525,printH=rigid?66:57,signatureX=rigid?696:594;
     box(x,printY,defectW,printH,pale);text("PRINT",x,printY+25,defectW,rigid?18:15,true,"#111111","center");box(x+defectW,printY,signatureX-x-defectW,printH);box(signatureX,printY,defectW,printH,pale);text("SIGNATURE",signatureX,printY+25,defectW,rigid?18:15,true,"#111111","center");box(signatureX+defectW,printY,right-signatureX-defectW,printH);
-    const breakdownY=rigid?1841:1582;box(x,breakdownY,right-x,rigid?69:57);text("If this vehicle is maintained by CMC, please call 0844 875 3033 in the event of a breakdown.",x+7,breakdownY+20,right-x-14,rigid?24:20,true,"#111111","center");footer();
+    const breakdownY=rigid?1841:1582;box(x,breakdownY,right-x,rigid?69:57);text("In the event of a breakdown, contact Streamline Logistics Group on "+transportContact+".",x+7,breakdownY+20,right-x-14,rigid?24:20,true,"#111111","center");footer();
     doc.restore();
     // Historical digital results retain their original wording; never invent answers to new paper checks.
     if(input.notes?.length||input.vehicles.some(v=>v.signature||v.signedBy||Object.keys(v.results||{}).some(k=>!k.startsWith("_")))){
