@@ -1,4 +1,5 @@
 import PDFDocument from "pdfkit";
+import path from "path";
 
 type CheckItem = { key: string; label: string };
 type CheckVehicle = { registration?: string | null; category?: string; results?: Record<string, string>; signature?: string; signedBy?: string };
@@ -33,81 +34,18 @@ const labels: Record<string, string> = {
   TAIL_LIFT_LEAKS: "Free from Leaks - Air, Fluid, Gas",
 };
 
-/** Native PDF paths: five orthographic views, suitable for annotating damage in pen. */
+/** Keep the exact supplied van artwork; only the diagrams are image assets, not the form. */
 export function drawVehicleDamageDiagram(doc: PDFKit.PDFDocument, x: number, y: number, luton: boolean) {
-  const line = (a: number, b: number, c: number, d: number) => doc.moveTo(a, b).lineTo(c, d).stroke();
-  const wheel = (cx: number, cy: number) => {
-    // Compensate for the compact body proportions so wheels stay circular on the page.
-    const ratio = 0.52 / 0.85;
-    doc.ellipse(cx, cy, 6.5, 6.5 * ratio).fillAndStroke("#343b43", "#111827");
-    doc.ellipse(cx, cy, 3.4, 3.4 * ratio).fillAndStroke("#eeeeee", "#111827");
-    doc.ellipse(cx, cy, 1, ratio).fill("#64748b");
-  };
-  doc.save().translate(x, y).lineWidth(0.65).strokeColor("#263443");
-  doc.font("Helvetica-Bold").fontSize(7).fillColor("#071d49").text(luton ? "3.5t LUTON WITH TAIL LIFT" : "PANEL VAN", 0, 0, { width: 259, align: "center" });
-  const side = (left: number, mirror: boolean) => {
-    // The reference groups roof and side views vertically, with front/rear underneath.
-    // Use a compact wheelbase/body ratio rather than a stretched side elevation.
-    doc.save().translate(left + 33, 17).rotate(90).scale(0.52, 0.85);
-    if (mirror) doc.translate(151, 0).scale(-1, 1);
-    if (luton) {
-      doc.rect(40, 0, 105, 31).fillAndStroke("#fafafa", "#263443");
-      doc.moveTo(39, 2).lineTo(29, 2).lineTo(29, 7).lineTo(17, 7).lineTo(6, 20).lineTo(2, 23).lineTo(2, 32).lineTo(43, 32).closePath().fillAndStroke("#f4f6f8", "#263443");
-      doc.moveTo(18, 9).lineTo(28, 9).lineTo(28, 19).lineTo(10, 19).closePath().fillAndStroke("#dce8ef", "#263443");
-      line(32, 8, 32, 30); line(34, 21, 38, 21); line(44, 31, 143, 31);
-      // Upright tail-lift platform, hinges, folded support arms and hydraulic ram.
-      doc.rect(145, 7, 3, 25).fillAndStroke("#e8edf1", "#263443");
-      line(134, 33, 147, 33); line(135, 33, 143, 28); line(139, 33, 146, 22);
-      doc.circle(145, 31, 1.1).fill("#263443");
-    } else {
-      doc.moveTo(2, 31).lineTo(2, 24).lineTo(7, 21).lineTo(20, 7).bezierCurveTo(24, 3, 32, 1, 40, 1).lineTo(137, 1).bezierCurveTo(144, 1, 148, 5, 148, 11).lineTo(148, 31).closePath().fillAndStroke("#f7f8f9", "#263443");
-      doc.moveTo(22, 8).lineTo(36, 6).lineTo(36, 20).lineTo(10, 20).closePath().fillAndStroke("#dce8ef", "#263443");
-      doc.roundedRect(40, 6, 24, 14, 2).fillAndStroke("#e6edf2", "#263443");
-      doc.roundedRect(69, 5, 66, 19, 2).stroke();
-      line(38, 5, 38, 31); line(66, 3, 66, 31); line(69, 27, 142, 27);
-      line(41, 23, 47, 23); line(70, 22, 76, 22); line(141, 5, 141, 30);
-    }
-    doc.rect(2, 24, 3, 4).fillAndStroke("#e4e8ed", "#263443");
-    doc.rect(145, 20, 2, 6).fillAndStroke("#c56b65", "#263443");
-    wheel(25, 32); wheel(121, 32); line(34, 34, 112, 34);
-    doc.restore();
-  };
-  side(91, false); side(157, true);
-  // Roof at the left, two side views alongside it, just like the supplied diagram.
-  doc.save().translate(58, 17).rotate(90).scale(0.52, 0.85);
-  doc.roundedRect(0, 0, 148, 25, 5).fillAndStroke("#fafafa", "#263443");
-  doc.roundedRect(4, 3, 28, 19, 3).stroke();
-  doc.rect(7, 3, 15, 19).fillAndStroke("#dce8ef", "#263443");
-  line(35, 1, 35, 24); line(140, 1, 140, 24);
-  for (let i = 0; i < (luton ? 2 : 4); i++) line(42, 5 + i * (luton ? 14 : 5), 133, 5 + i * (luton ? 14 : 5));
-  if (luton) doc.rect(145, 1, 4, 23).stroke();
-  doc.restore();
-  const end = (left: number, rear: boolean) => {
-    doc.save().translate(left, 103).scale(0.65, 0.65);
-    const h = luton ? 53 : 42;
-    doc.roundedRect(0, 0, 37, h, rear && luton ? 1 : 4).fillAndStroke("#fafafa", "#263443");
-    if (rear) {
-      doc.rect(4, 4, 29, h - 10).stroke(); line(18.5, 4, 18.5, h - 6);
-      line(15, h - 17, 17, h - 17); line(20, h - 17, 22, h - 17);
-      doc.rect(1, h - 17, 3, 10).fillAndStroke("#c56b65", "#263443");
-      doc.rect(33, h - 17, 3, 10).fillAndStroke("#c56b65", "#263443");
-      if (luton) { doc.rect(4, h - 9, 29, 7).fillAndStroke("#e6edf2", "#263443"); line(6, h - 8, 31, h - 3); line(31, h - 8, 6, h - 3); }
-    } else {
-      if (luton) { doc.rect(0, 0, 37, 14).stroke(); line(1, 16, 36, 16); }
-      const offset = luton ? 17 : 3;
-      doc.roundedRect(4, offset, 29, 14, 2).fillAndStroke("#dce8ef", "#263443");
-      doc.rect(10, offset + 19, 17, 5).fillAndStroke("#56616c", "#263443");
-      doc.rect(3, offset + 18, 5, 4).stroke(); doc.rect(29, offset + 18, 5, 4).stroke();
-      line(7, offset + 13, 16, offset + 11); line(22, offset + 13, 30, offset + 11);
-      line(-3, offset + 9, 0, offset + 9); line(37, offset + 9, 40, offset + 9);
-    }
-    doc.rect(2, h, 6, 5).fillAndStroke("#343b43", "#111827"); doc.rect(29, h, 6, 5).fillAndStroke("#343b43", "#111827");
-    doc.rect(12, h - 6, 13, 3).fillAndStroke(rear ? "#e3dba6" : "#f4f4f4", "#263443");
-    doc.restore();
-  };
-  end(94, false); end(160, true);
-  doc.font("Helvetica").fontSize(6).fillColor("#263443").text("Mark damage", 26, 108, { width: 48, align: "center" });
-  if (luton) doc.text("Tail lift stowed", 197, 110, { width: 55, align: "center" });
+  doc.save();
+  doc.font("Helvetica-Bold").fontSize(7).fillColor("#071d49").text(luton ? "3.5t LUTON WITH TAIL LIFT" : "PANEL VAN", x, y, { width: 259, align: "center" });
+  const asset = path.resolve(__dirname, "../../assets", luton ? "luton-tail-lift-damage.png" : "van-damage-reference.png");
+  if (luton) doc.image(asset, x + 69.5, y + 13, { fit: [120, 127], align: "center", valign: "center" });
+  else {
+    // Clip only the photographed paper edge/margin; keep all five original vehicle views intact.
+    const scale = 127 / 207, artWidth = 180 * scale, left = x + (259 - artWidth) / 2;
+    doc.rect(left, y + 13, artWidth, 127).clip();
+    doc.image(asset, left - 18 * scale, y + 13 - 26 * scale, { width: 202 * scale });
+  }
   doc.restore();
 }
 
