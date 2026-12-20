@@ -1,4 +1,5 @@
 import { routeFormTemplatePdf } from "./routeFormTemplate";
+import { vehicleCheckFormPdf } from "./vehicleCheckForm";
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
@@ -111,9 +112,9 @@ export async function preUsePdf(driver: string, category: string, checks: Array<
   const first = checks[0], second = checks[1], values = (c: typeof first) => (c?.items || {}) as Record<string, string>;
   const a = values(first), b = values(second);
   const checklist = [...new Map([...checkList(a._CATEGORY || category), ...(second ? checkList(b._CATEGORY || category) : [])].map(i => [i.key, i])).values()];
-  return formPdf("PRE-USE CHECK SUMMARY", false, [`Driver: ${driver}    Date: ${clock(first?.createdAt)}`, `Category: ${category}    Vehicle 1: ${first?.registrationSnapshot || "—"}    Vehicle 2: ${second?.registrationSnapshot || "—"}`, "PASS = satisfactory | DEFECT = action required | N/A = not applicable"],
-    { columns: ["Items checked every shift", "Vehicle 1", "Vehicle 2"], widths: [395, 76, 76], rows: checklist.map(i => [i.label, a[i.key] || "", b[i.key] || ""]) },
-    [`Defect report: ${checks.map(c => c.notes || "No defects reported").join(" / ")}`, `Defect book reference: ${a._DEFECT_REFERENCE || "—"}`, "Driver declaration: equipment checked and defects reported under company procedures.", `Signed by: ${a._SIGNED_BY || "Not signed"} / ${b._SIGNED_BY || "—"}`], [a._SIGNATURE, b._SIGNATURE]);
+  return vehicleCheckFormPdf({ driver, category, date: first?.createdAt?.toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "long", year: "numeric" }), items: checklist,
+    vehicles: checks.map(c => { const v = values(c); return { registration: c.registrationSnapshot, category: v._CATEGORY || category, results: v, signature: v._SIGNATURE, signedBy: v._SIGNED_BY }; }),
+    notes: checks.map((c, i) => `Vehicle ${i + 1}: ${c.notes || "No defect notes recorded"}`), defectReference: [a._DEFECT_REFERENCE, b._DEFECT_REFERENCE].filter(Boolean).join(" / ") });
 }
 export function timeFormPdf(driver: string, weekEnding: string, agency: string, rows: string[][], footer: string[], signatures: string[]) {
   const widths = [34, 48, 59, 42, 55, 52, 52, 68, 52, 52, 47, 45, 45, 55, 68];
@@ -143,9 +144,8 @@ export function paperRoutePdf(issue: PaperIssue, actual?: PaperActual & { entere
     trailerEnd: f?.trailerEnd, fuelEnd: f?.fuel, adBlueEnd: f?.adBlue, fuelDrawn: f?.fuelDrawn, adBlueDrawn: f?.adBlueDrawn, contact: f?.transportContact }, templateRows, notes);
 }
 export function paperCheckPdf(issue: PaperIssue) {
-  return formPdf("PERSONALISED VEHICLE PRE-USE CHECK", false, [identity(issue), `Sheet: ${issue.id.slice(0, 8)}    Vehicle category: ${issue.plan.vehicleCategory}`, "Complete before using this vehicle. PASS / DEFECT / N/A; report defects immediately."],
-    { columns: ["Check every shift", "Result", "Notes"], widths: [350, 65, 132], rows: checkList(issue.plan.vehicleCategory).map(i => [i.label, "", ""]) },
-    ["Defect report / reference: ______________________________________________________________", "I have checked this vehicle and reported defects under company procedures.", "Driver signature: __________________________    Check time / date: ________________________", "Complete a fresh check whenever the vehicle changes. Unsafe vehicles must not be driven."]);
+  return vehicleCheckFormPdf({ driver: issue.plan.driverName, date: issue.plan.day, category: issue.plan.vehicleCategory,
+    items: checkList(issue.plan.vehicleCategory), vehicles: [{ registration: issue.plan.registration, category: issue.plan.vehicleCategory }], sheetReference: issue.id.slice(0, 8) });
 }
 export function paperTimePdf(issue: PaperIssue, actual?: PaperActual & { enteredBy?: string }) {
   const rows = actual ? actual.activities.map(a => [a.kind, clock(a.startsAt), clock(a.endsAt), elapsed((Date.parse(a.endsAt) - Date.parse(a.startsAt)) / 60000), ""]) : Array.from({ length: 9 }, () => ["", "", "", "", ""]);
