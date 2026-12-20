@@ -11,6 +11,12 @@ const columns = [19, 66, 173, 231, 288, 324, 358, 388, 421, 454];
 const lines = Array.from({ length: 21 }, (_, i) => 154 + i * 7.25);
 export const ROUTE_FORM_WIDTH = 841.89;
 export const ROUTE_FORM_HEIGHT = ROUTE_FORM_WIDTH * 343 / 512;
+const displayDate = (value?: string) => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value + "T00:00:00Z");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return value;
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+};
 export async function routeFormTemplatePdf(header: RouteFormHeader, rows: string[][] = [], notes: string[] = []) {
   let transportContact = "07301827224";
   try {
@@ -82,7 +88,9 @@ export async function routeFormTemplatePdf(header: RouteFormHeader, rows: string
       write(header.fuelEnd, 68, 105, 104); write(header.adBlueEnd, 68, 114, 104);
       write(header.start, 383, 67, 108); write(header.finish, 383, 76, 108); write(header.trailerEnd, 383, 85, 108);
       write(header.fuelDrawn, 383, 103, 108); write(header.adBlueDrawn, 383, 112, 108);
-      write(header.category, 212, 34, 87); write(header.date, 212, 50, 87);
+      write(header.category, 212, 34, 87);
+      doc.font("Helvetica-Bold").fontSize(4.2).fillColor("black").text("Date", 212, 45, { lineBreak: false });
+      write(displayDate(header.date), 212, 51, 87);
       const contacts = transportContact.split(/[;\n]+/).filter(Boolean);
       write(contacts[0], 393, 25, 89); write(contacts.slice(1).join(" / "), 393, 35, 89);
     };
