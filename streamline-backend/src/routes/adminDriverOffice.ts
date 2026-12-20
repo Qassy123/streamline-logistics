@@ -1,3 +1,4 @@
+import { routeFormTemplatePdf } from "../lib/routeFormTemplate";
 import { loadUnfinishedShifts } from "../lib/unfinishedDriverShifts";
 import { deliveryProofGroups } from "../lib/deliveryProof";
 import { driverExpiryAlerts } from "../lib/driverOfficeRules";
@@ -374,8 +375,9 @@ router.get("/sheets/:id/pdf", route(async (req, res) => {
   const r = await prisma.driverOfficeRecord.findFirst({ where: { id: id(req.params.id), kind: "SHEET" } });
   if (!r) throw new DriverPortalError(404, "Sheet not found.");
   const p = sheetSchema.parse(r.payload);
+  if (p.type === "route") { res.json(pdfResult("route-sheet.pdf", await routeFormTemplatePdf({ route: p.reference, driver: p.driverName, vehicle: p.registration, start: p.startTime, finish: p.finishTime, mileageStart: p.odoStart, mileageEnd: p.odoFinish }, p.route.map(row => ["", "", row.destination, p.reference, row.postcode, row.plannedArrival, row.actualArrival, row.plannedDeparture, row.actualDeparture]), p.notes ? [p.notes] : []))); return; }
   const rows = [{ title: "Driver and vehicle", lines: [`Reference: ${p.reference || "Not linked"}`, `Driver: ${p.driverName}`, `Vehicle registration: ${p.registration}`, `Start: ${p.startTime} | Finish: ${p.finishTime}`, `Odometer: ${p.odoStart} - ${p.odoFinish}`] },
-    ...(p.type === "route" || p.type === "time" ? p.route : []).map((leg, i) => ({ title: `Stop ${i + 1}: ${leg.destination} ${leg.postcode}`, lines: [`Planned arrival: ${leg.plannedArrival} | Departure: ${leg.plannedDeparture}`, `Actual arrival: ${leg.actualArrival} | Departure: ${leg.actualDeparture}`, `Miles: ${leg.miles}`] })),
+    ...(p.type === "time" ? p.route : []).map((leg, i) => ({ title: `Stop ${i + 1}: ${leg.destination} ${leg.postcode}`, lines: [`Planned arrival: ${leg.plannedArrival} | Departure: ${leg.plannedDeparture}`, `Actual arrival: ${leg.actualArrival} | Departure: ${leg.actualDeparture}`, `Miles: ${leg.miles}`] })),
     ...(p.type.includes("check") ? p.checks : []).map(c => ({ title: c.item, lines: [`${c.result || "Not recorded"} ${c.notes}`] })), { title: "Additional information", lines: [p.notes || " "] }];
   let buffer = await sheetPdf(`${p.type.replace(/-/g, " ")} sheet`, `Saved ${sheetTime(r.updatedAt)}`, rows);
   if (p.templateId) {

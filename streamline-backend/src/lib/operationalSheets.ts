@@ -1,3 +1,4 @@
+import { routeFormTemplatePdf } from "./routeFormTemplate";
 import PDFDocument from "pdfkit";
 import { prisma } from "./prisma";
 import { getReservationWindow } from "./reservationWindow";
@@ -24,13 +25,15 @@ export async function routeSheetData(driverId:string,date?:string){
   try{const points=await Promise.all(addresses.map(address=>geocodeGoogleAddress(address,"Route-sheet address")));const route=await calculateGoogleRoute(points.map(p=>p.coordinates));if(collection)arrival=new Date(+collection+route.durationMinutes*60000);}catch{}
   rows.push({title:job.reference,lines:[`Customer: ${job.user?.companyName||job.quote?.companyName||job.user?.name||job.quote?.customerName||"Guest"}`,`Vehicle: ${job.vehicle?.registration||job.vehicle?.name||"Not recorded"}`,`Estimated collection: ${sheetTime(collection)}`,`Estimated arrival (final stop): ${arrival?sheetTime(arrival):"Unavailable - confirm with dispatch"}`,...addresses.map((address,index)=>`${index===0?"Collection":"Stop "+index}: ${address}`), ...job.driverStops.map(stop=>`${stop.label}: En route ${sheetTime(stop.enRouteAt)} | Arrived ${sheetTime(stop.arrivedAt)} | ${stop.type === "COLLECTION" ? "Goods collected" : "Delivered / completed"} ${sheetTime(stop.completedAt)}`)]});
  }
- return {driver,day,rows};
+ return {driver,day,rows,jobs};
 }
 export async function routeSheet(driverId:string,date?:string){
  const day=date||ukDateKey(new Date());
  const {readDuty}=await import("./dutyPlanning");const approved=await readDuty(driverId,day);
  if(approved.plan){const {routeFormPdf}=await import("./dutyForms");return pdfResult(`${driverId}-${day}-route-sheet.pdf`,await routeFormPdf(approved.plan,approved,(approved.fields||{})as Record<string,string>));}
- const {driver,rows}=await routeSheetData(driverId,date);
- const pdf=await sheetPdf(`Route sheet - ${driver.name}`,`${day} | Generated ${sheetTime(new Date())}. Times are estimates; arrival excludes loading and waiting.`,rows);
- return pdfResult(`${driver.name}-${day}-route-sheet.pdf`,pdf);
+ const {driver,jobs}=await routeSheetData(driverId,date);
+ const rows=jobs.flatMap(job=>job.driverStops.map(stop=>["",job.user?.companyName||job.user?.name||job.quote?.customerName||"",stop.label+"\n"+stop.address,job.reference,"",stop.type==="COLLECTION"?sheetTime(job.estimatedStartTime):"",stop.arrivedAt?sheetTime(stop.arrivedAt):"","",""]));
+ const notes=jobs.flatMap(job=>job.driverStops.filter(stop=>stop.completedAt).map(stop=>job.reference+" - "+stop.label+": collected / delivered "+sheetTime(stop.completedAt)+". This is not a departure time."));
+ const pdf=await routeFormTemplatePdf({route:jobs.map(j=>j.reference).join(" / "),collectionReference:jobs.map(j=>j.customerReference||j.quote?.customerReference).filter(Boolean).join(" / "),driver:driver.name,date:day,vehicle:[...new Set(jobs.map(j=>j.vehicle?.registration).filter(Boolean))].join(" / ")},rows,notes);
+ return pdfResult(driver.name+"-"+day+"-route-sheet.pdf",pdf);
 }

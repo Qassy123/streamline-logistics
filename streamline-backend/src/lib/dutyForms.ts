@@ -1,3 +1,4 @@
+import { routeFormTemplatePdf } from "./routeFormTemplate";
 import PDFDocument from "pdfkit";
 import fs from "fs";
 import path from "path";
@@ -90,13 +91,16 @@ function formPdf(title: string, landscape: boolean, header: string[], table: Tab
     doc.end();
   });
 }
-export async function routeFormPdf(plan: DutyPlan, actual: { jobs: Array<{ id: string; driverStops: Array<{ id: string; address: string; arrivedAt: Date | null; completedAt: Date | null }> }> }, fields: Record<string, string> = {}) {
-  const plannedMiles = plan.rows.reduce((n, r) => n + (r.miles || 0), 0);
-  const actualMiles = fields.odoStart && fields.odoEnd && Number(fields.odoEnd) >= Number(fields.odoStart) ? Number(fields.odoEnd) - Number(fields.odoStart) : null;
-  const rows = plan.rows.map(r => { const stop = r.kind === "OTHER_WORK" ? actual.jobs.find(j => j.id === r.bookingId)?.driverStops.find(s => r.stopId ? s.id === r.stopId : s.address === r.address) : undefined; return [r.customerId || "", r.customer || "", `${r.label}\n${r.address}`, r.reference || "", r.postcode || "", clock(r.startsAt), clock(stop?.arrivedAt), clock(r.endsAt), clock(stop?.completedAt)]; });
-  return formPdf(fields.draft === "true" ? "DRAFT - NOT APPROVED" : "DRIVER ROUTE FORM", true, [`Route: ${plan.day} / ${plan.id.slice(0, 8)}    Driver: ${plan.driverName}    Vehicle: ${plan.registration}    Trailer: ${fields.trailer || "—"}`, `Start: ${clock(plan.startsAt)}    Finish: ${clock(plan.endsAt)}    Start mileage: ${fields.odoStart || "—"}    End mileage: ${fields.odoEnd || "—"}    Trailer E.O.S: ${fields.trailerEnd || "—"}`, `Fuel E.O.S: ${fields.fuel || "—"}    AdBlue E.O.S: ${fields.adBlue || "—"}    Fuel drawn: ${fields.fuelDrawn || "—"}    AdBlue drawn: ${fields.adBlueDrawn || "—"}    Transport: ${fields.transportContact || "—"}`],
-    { columns: ["Customer ID", "Customer name", "Customer address / activity", "Route / booking", "Postcode", "Planned arrival", "Actual arrival", "Planned departure", "Collected / delivered"], widths: [49, 79, 220, 65, 60, 80, 80, 80, 80].map(n => n * (841.89 - 48) / 793), rows },
-    [`Driving ${elapsed(plan.drivingMinutes)} | Working ${elapsed(plan.workingMinutes)} | Breaks ${elapsed(plan.breakMinutes)} | Planned miles ${plannedMiles.toFixed(1)} | ${actualMiles == null ? "Odometer distance not recorded" : `Odometer miles ${actualMiles.toFixed(1)}`}`, `Routing: ${plan.routing}. Planned breaks are not proof of breaks taken. ${plan.rulesVersion}`, `${plan.hoursSource === "SYSTEM" ? "Automatic hours check" : "Office approval"}: ${plan.confirmedBy || "Not confirmed"}. Notes: ${fields.notes || "—"}`]);
+export async function routeFormPdf(plan: DutyPlan, actual: { jobs: Array<{ id: string; customerReference?: string | null; driverStops: Array<{ id: string; address: string; arrivedAt: Date | null; completedAt: Date | null }> }> }, fields: Record<string, string> = {}) {
+  const rows = plan.rows.map(r => {
+    const stop = r.kind === "OTHER_WORK" ? actual.jobs.find(j => j.id === r.bookingId)?.driverStops.find(s => r.stopId ? s.id === r.stopId : s.address === r.address) : undefined;
+    return [r.customerId || "", r.customer || "", r.label + "\n" + r.address, r.reference || "", r.postcode || "", clock(r.startsAt), clock(stop?.arrivedAt), clock(r.endsAt), ""];
+  });
+  const notes = [fields.draft === "true" ? "DRAFT - NOT APPROVED FOR DISPATCH" : "", ...plan.issues.map(i => i.message), fields.notes || ""];
+  for (const job of actual.jobs) for (const stop of job.driverStops) if (stop.completedAt) notes.push(stop.address + ": collected / delivered " + clock(stop.completedAt) + ". This is not a departure timestamp.");
+  return routeFormTemplatePdf({ route: plan.day + " / " + plan.id.slice(0,8), collectionReference: fields.collectionReference || actual.jobs.map(j => j.customerReference).filter(Boolean).join(" / "), driver: plan.driverName, vehicle: plan.registration, date: plan.day,
+    start: clock(plan.startsAt), finish: clock(plan.endsAt), trailer: fields.trailer, trailerEnd: fields.trailerEnd, mileageStart: fields.odoStart, mileageEnd: fields.odoEnd,
+    fuelEnd: fields.fuel, adBlueEnd: fields.adBlue, fuelDrawn: fields.fuelDrawn, adBlueDrawn: fields.adBlueDrawn, contact: fields.transportContact }, rows, notes);
 }
 export async function preUsePdf(driver: string, category: string, checks: Array<{ registrationSnapshot: string | null; items: unknown; notes: string | null; createdAt: Date }>): Promise<Buffer> {
   if (checks.length > 2) {
@@ -131,10 +135,12 @@ export function paperRoutePdf(issue: PaperIssue, actual?: PaperActual & { entere
   if (!actual) for (const job of issue.jobs.filter(j => j.commercial)) for (let i = 0; i < 8; i++) rows.push([job.customer, job.reference, `Stop ${i + 1}`, "", "", "", "", ""]);
   if (!actual && issue.jobs.some(j => !j.commercial)) for (let i = 0; i < 2; i++) rows.push(["", "", "Additional stop / notes", "", "", "", "", ""]);
   const f = actual?.fields;
-  return formPdf(actual ? "COMPLETED DRIVER ROUTE SHEET" : p.issues.length ? "ROUTE SHEET - PLANNING EXCEPTIONS" : "DRIVER ROUTE SHEET - COMPLETE IN PEN", true,
-    [identity(issue), `Sheet: ${issue.id.slice(0, 8)}    Planned duty: ${clock(p.startsAt)} to ${clock(p.endsAt)}${!issue.returnEstimated ? " + return travel (timing to be recorded)" : " including return travel"}`, `Return depot: ${issue.depot}`, `Mileage start: ${f?.odoStart || "________________"}    Mileage finish: ${f?.odoEnd || "________________"}    Fuel E.O.S: ${f?.fuel || "____________"}    AdBlue E.O.S: ${f?.adBlue || "____________"}`],
-    { columns: ["Customer", "Booking", "Activity / stop", "Address", "Planned arrival / start", "Planned departure / finish", "Actual arrival", "Actual departure"], widths: [85, 55, 160, 210, 72, 72, 70, 70].map(n => n * (841.89 - 48) / 794), rows },
-    [issue.jobs.some(j => j.commercial) ? `Booked commercial shifts: ${issue.jobs.filter(j => j.commercial).map(j => `${j.reference}: ${j.bookedHours} hours, ${clock(j.startsAt)}-${clock(j.endsAt)}`).join("; ")}.` : "Booked business / trade stops and planned timings are shown above.", "Breaks shown are planned allowances. Record actual driving, other work, breaks and return travel on the time sheet. Never count a planned break as taken.", ...issue.warnings.map(w => `Planning note: ${w}`), ...recorded.filter(s => s.enRouteAt || s.arrivedAt || s.completedAt).map(s => `${issue.jobs.find(j => j.id === s.bookingId)?.reference || ""} - ${s.label}: En route ${clock(s.enRouteAt) || "not recorded"}; Arrived ${clock(s.arrivedAt) || "not recorded"}; ${s.type === "COLLECTION" ? "Goods collected" : "Delivered / completed"} ${clock(s.completedAt) || "not recorded"}. Driver button records; completion is not a departure time.`), actual ? `Actual duty: ${clock(actual.actualStart)} to ${clock(actual.actualFinish)}. Entered by: ${actual.enteredBy || "Office"}. Original signed paper is retained with this record.` : "Driver start signature: ____________________    Driver finish signature: ____________________    Date: ________________"]);
+  const templateRows = rows.map(row => [p.rows.find(r => r.reference === row[1])?.customerId || "", row[0], row[2] + "\n" + row[3], row[1], p.rows.find(r => r.address === row[3])?.postcode || "", row[4], row[6], row[5], row[7]]);
+  const notes = [...issue.warnings, ...recorded.filter(s => s.enRouteAt || s.arrivedAt || s.completedAt).map(s => (issue.jobs.find(j => j.id === s.bookingId)?.reference || "") + " - " + s.label + ": En route " + (clock(s.enRouteAt) || "not recorded") + "; Arrived " + (clock(s.arrivedAt) || "not recorded") + "; " + (s.type === "COLLECTION" ? "Goods collected " : "Delivered / completed ") + (clock(s.completedAt) || "not recorded") + ". Completion is not a departure time.")];
+  if (actual?.fields.notes) notes.push(actual.fields.notes);
+  return routeFormTemplatePdf({ route: issue.jobs.map(j => j.reference).join(" / "), collectionReference: issue.jobs.map(j => j.collectionReference).filter(Boolean).join(" / "), driver: p.driverName, vehicle: p.registration, category: p.vehicleCategory, date: p.day,
+    start: clock(actual?.actualStart || p.startsAt), finish: clock(actual?.actualFinish || p.endsAt), mileageStart: f?.odoStart, mileageEnd: f?.odoEnd, trailer: f?.trailer,
+    trailerEnd: f?.trailerEnd, fuelEnd: f?.fuel, adBlueEnd: f?.adBlue, fuelDrawn: f?.fuelDrawn, adBlueDrawn: f?.adBlueDrawn, contact: f?.transportContact }, templateRows, notes);
 }
 export function paperCheckPdf(issue: PaperIssue) {
   return formPdf("PERSONALISED VEHICLE PRE-USE CHECK", false, [identity(issue), `Sheet: ${issue.id.slice(0, 8)}    Vehicle category: ${issue.plan.vehicleCategory}`, "Complete before using this vehicle. PASS / DEFECT / N/A; report defects immediately."],

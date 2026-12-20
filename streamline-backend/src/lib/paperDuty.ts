@@ -14,7 +14,7 @@ import { ukMidnight } from "./driverPayroll";
 
 export const DEFAULT_DEPOT = "14 Dorlcote Road, Birmingham, B8 3EH";
 export const depotSchema = z.string().trim().min(5, "Enter the return depot address.").max(500);
-export type PaperJob = { id: string; reference: string; customer: string; commercial: boolean; startsAt: string; endsAt: string; bookedHours: number | null; stops: { label: string; address: string }[] };
+export type PaperJob = { collectionReference?: string; id: string; reference: string; customer: string; commercial: boolean; startsAt: string; endsAt: string; bookedHours: number | null; stops: { label: string; address: string }[] };
 export type PaperIssue = { id: string; fingerprint: string; plan: DutyPlan & { vehicleCategory: string }; jobs: PaperJob[]; depot: string; returnEstimated: boolean; warnings: string[]; issuedAt: string };
 export type RecordedPaperStop = { bookingId: string; id: string; label: string; address: string; type: string; enRouteAt: Date | null; arrivedAt: Date | null; completedAt: Date | null };
 export async function paperStopEvents(issue: PaperIssue): Promise<RecordedPaperStop[]> {
@@ -62,7 +62,7 @@ export async function preparePaperIssue(driverId: string, day: string, depot: st
   if (vehicles.length > 1) throw new DriverPortalError(409, "This duty has multiple assigned vehicles. Separate the vehicle duties before issuing a personalised pack.");
   const vehicle = context.jobs.find(j => j.vehicle)?.vehicle || context.driver.vehicle;
   if (!vehicle) throw new DriverPortalError(409, "Assign a vehicle before printing a driver pack.");
-  const fingerprint = createHash("sha256").update(JSON.stringify({ driverId, driverName: context.driver.name, day, depot, vehicle: [vehicle.id, vehicle.registration, vehicle.vehicleType], jobs: context.jobs.map(j => [j.id, j.driverId, j.vehicleId, j.collectionDate, j.collectionWindow, j.estimatedStartTime, j.estimatedEndTime, j.collectionAddress, j.deliveryAddress, j.extraDrops, j.returnAddress]), version: 1 })).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify({ driverId, driverName: context.driver.name, day, depot, vehicle: [vehicle.id, vehicle.registration, vehicle.vehicleType], jobs: context.jobs.map(j => [j.id, j.driverId, j.vehicleId, j.collectionDate, j.collectionWindow, j.estimatedStartTime, j.estimatedEndTime, j.collectionAddress, j.deliveryAddress, j.extraDrops, j.returnAddress, j.customerReference, j.quote?.customerReference]), version: 2 })).digest("hex");
   const current = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `PAPER_ISSUE:${driverId}:${day}` } });
   if ((current?.payload as unknown as PaperIssue | undefined)?.fingerprint === fingerprint) return current!.payload as unknown as PaperIssue;
   const completed = await prisma.driverOfficeRecord.findUnique({ where: { recordKey: `PAPER_ACTUAL:${driverId}:${day}` } });
@@ -91,7 +91,7 @@ export async function preparePaperIssue(driverId: string, day: string, depot: st
     const hours = Number(allocation?.hours || allocation?.shiftHours || (job.estimatedStartTime && job.estimatedEndTime ? (+job.estimatedEndTime - +job.estimatedStartTime) / 3600000 : 0));
     const end = commercial ? new Date(+start + hours * 3600000) : bounds.reservedUntil;
     const customer = job.user?.companyName || job.user?.name || job.quote?.customerName || "Customer";
-    jobs.push({ id: job.id, reference: job.reference, customer, commercial, startsAt: start.toISOString(), endsAt: end.toISOString(), bookedHours: commercial ? hours : null, stops: commercial ? [] : bookingStops(job, config).map(s => ({ label: s.label, address: s.address })) });
+    jobs.push({ collectionReference: job.customerReference || job.quote?.customerReference || "", id: job.id, reference: job.reference, customer, commercial, startsAt: start.toISOString(), endsAt: end.toISOString(), bookedHours: commercial ? hours : null, stops: commercial ? [] : bookingStops(job, config).map(s => ({ label: s.label, address: s.address })) });
     if (commercial) {
       const through = tasks.length ? Date.parse(planDuty(automatic.review, tasks).endsAt) : Date.parse(startsAt);
       if (through < +start) tasks.push({ kind: "OTHER_WORK", label: "Preparation / other duties", address: "", minutes: Math.ceil((+start - through) / minute) });
