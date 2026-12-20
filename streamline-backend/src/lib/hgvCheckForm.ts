@@ -1,5 +1,5 @@
 import PDFDocument from "pdfkit";
-import { PDFDocument as Pdf } from "pdf-lib";
+import { PDFDocument as Pdf, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } from "pdf-lib";
 import fs from "fs";
 import path from "path";
 import type { VehicleCheckForm } from "./vehicleCheckForm";
@@ -160,7 +160,14 @@ export async function hgvCheckFormPdf(input: VehicleCheckForm, kind: HgvCheckKin
   });
   // Reuse only the supplied diagram artwork. All headings, labels, grids and numbers above are native text/paths.
   const result=await Pdf.load(buffer),source=await Pdf.load(fs.readFileSync(path.resolve(__dirname,"../../assets",rigid?"rigid-hgv-diagrams.pdf":"class1-hgv-diagrams.pdf"))),sourcePage=source.getPage(1);
-  for(const {crop:[x,y,w,h],target:[tx,ty,tw,th]} of placements){const embedded=await result.embedPage(sourcePage,{left:x*scale,bottom:height-(y+h)*scale,right:(x+w)*scale,top:height-y*scale});result.getPage(1).drawPage(embedded,{x:tx*scale,y:height-(ty+th)*scale,width:tw*scale,height:th*scale});}
+  const artwork=await result.embedPage(sourcePage),damagePage=result.getPage(1);
+  // Share one embedded artwork resource across every cropped view instead of duplicating the scan.
+  for(const {crop:[x,y,w,h],target:[tx,ty,tw,th]} of placements){
+    const ratio=tw/w,bottom=height-(ty+th)*scale,sourceBottom=height-(y+h)*scale;
+    damagePage.pushOperators(pushGraphicsState(),rectangle(tx*scale,bottom,tw*scale,th*scale),clip(),endPath());
+    damagePage.drawPage(artwork,{x:(tx-x*ratio)*scale,y:bottom-sourceBottom*ratio,width:597.6*ratio,height:height*ratio});
+    damagePage.pushOperators(popGraphicsState());
+  }
   if(!rigid)for(let i=0;i<=3;i++){const x=(24+i*(1168-24)/3)*scale;result.getPage(1).drawLine({start:{x,y:height-484*scale},end:{x,y:height-827*scale},thickness:0.35});}
   return Buffer.from(await result.save());
 }
