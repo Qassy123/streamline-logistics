@@ -1,5 +1,6 @@
 import PDFDocument from "pdfkit";
 import path from "path";
+import { prisma } from "./prisma";
 
 export type RouteFormHeader = {
   route?: string; collectionReference?: string; driver?: string; vehicle?: string; category?: string; date?: string;
@@ -11,7 +12,12 @@ const columns = [19, 66, 173, 231, 288, 324, 358, 388, 421, 454];
 const lines = [154, 161, 169, 176, 182, 188, 194, 201, 209, 216, 224, 231, 238, 247, 254, 262, 269, 277, 284, 292, 299];
 export const ROUTE_FORM_WIDTH = 841.89;
 export const ROUTE_FORM_HEIGHT = ROUTE_FORM_WIDTH * 343 / 512;
-export function routeFormTemplatePdf(header: RouteFormHeader, rows: string[][] = [], notes: string[] = []) {
+export async function routeFormTemplatePdf(header: RouteFormHeader, rows: string[][] = [], notes: string[] = []) {
+  let transportContact = "07301827224";
+  try {
+    const company = await prisma.companySettings.findFirst({ orderBy: { createdAt: "asc" }, select: { telephone: true } });
+    transportContact = company?.telephone?.trim() || transportContact;
+  } catch { /* Keep the established public company number if settings are temporarily unavailable. */ }
   return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({ size: [ROUTE_FORM_WIDTH, ROUTE_FORM_HEIGHT], margin: 0 });
     const chunks: Buffer[] = [];
@@ -37,6 +43,8 @@ export function routeFormTemplatePdf(header: RouteFormHeader, rows: string[][] =
       write(header.collectionReference, 68, 61, 104);
       doc.rect(19.7, 77.4, 46, 7.4).fill("white");
       write("TRAILER (if applicable)", 20, 78, 45, 6, 3.5);
+      doc.rect(334.7, 84.4, 47, 8.1).fill("white");
+      write("TRAILER E.O.S (if applicable)", 335, 85, 46, 6, 3.1);
       write(header.route, 45, 50, 127);
       write(header.driver, 382, 50, 109);
       write(header.vehicle, 68, 69, 104); write(header.trailer, 68, 78, 104);
@@ -45,7 +53,7 @@ export function routeFormTemplatePdf(header: RouteFormHeader, rows: string[][] =
       write(header.start, 383, 67, 108); write(header.finish, 383, 76, 108); write(header.trailerEnd, 383, 85, 108);
       write(header.fuelDrawn, 383, 103, 108); write(header.adBlueDrawn, 383, 112, 108);
       write(header.category, 212, 34, 87); write(header.date, 212, 50, 87);
-      const contacts = header.contact?.split(/[;\n]+/).filter(Boolean) || [];
+      const contacts = transportContact.split(/[;\n]+/).filter(Boolean);
       write(contacts[0], 393, 25, 89); write(contacts.slice(1).join(" / "), 393, 35, 89);
     };
     doc.font("Helvetica").fontSize(4);
